@@ -1,5 +1,5 @@
 # Sâm Lốc
 
-Rust/WebAssembly offline-first PWA for 2–5 players at https://samloc.hieuintech.com.
+Rust/WebAssembly offline-first PWA. 2–5 players, 20-second turns, persistent online rooms with reconnection. Target: https://samloc.hieuintech.com.
 
-Implementation in progress.
+Development checkpoint: engine foundation. Not deployed yet.

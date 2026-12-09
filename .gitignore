@@ -1,0 +1,6 @@
+node_modules/
+dist/
+engine/target/
+.wrangler/
+.env
+.dev.vars
