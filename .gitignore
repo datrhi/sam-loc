@@ -4,3 +4,4 @@ engine/target/
 .wrangler/
 .env
 .dev.vars
+wrangler.provision.json

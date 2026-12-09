@@ -1,28 +1,604 @@
-import {loadEngine} from './engine.js';import {Online} from './online.js';import {createPWA,consumeUpdateTransaction} from './pwa.js';import {setupWebClipInstall} from './webclip.js';
-const $=id=>document.getElementById(id),engine=await loadEngine(),SAVE='sam-loc-offline';let game=null,mode='offline',names=[],selected=new Set(),legal=[],level=1,session=null,view=null,busy=false,locked=false,worker=null,aiSeq=0,connection='connected',resultKey='',setupMode='offline',reversed=false,tableActive=false;
-const seed=()=>crypto.getRandomValues(new Uint32Array(1))[0];let saved=null;try{saved=JSON.parse(localStorage.getItem(SAVE));}catch{}
-function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,4500);}
-function persist(){if(mode==='offline'&&game){try{localStorage.setItem(SAVE,JSON.stringify({game,names,level}));saved={game,names,level};$('continue-game').hidden=false;}catch{throw Error('Chưa lưu được ván bài. Bộ nhớ có thể đã đầy.');}}}
-function stopAI(){worker?.terminate();worker=null;busy=false;aiSeq++;}
-function home(){tableActive=false;stopAI();if(mode==='offline')try{persist();}catch(e){toast(e.message);}$('table-screen').hidden=true;$('home-screen').hidden=false;$('resume-room').hidden=!localStorage.getItem('sam-loc-room');$('continue-game').hidden=!saved;}
-function card(c,tap=false){const n=Math.floor(c/4)+3,suit=c%4,r=n===15?'2':({11:'J',12:'Q',13:'K',14:'A'}[n]||String(n)),s=['♣','♠','♥','♦'][suit],el=document.createElement(tap?'button':'span');el.className=`card ${suit>=2?'red':''} ${selected.has(c)&&tap?'selected':''}`;el.dataset.card=c;el.setAttribute('aria-label',`${r} ${['tép','bích','cơ','rô'][suit]}`);el.innerHTML=`<span class="corner">${r}<small>${s}</small></span><span class="pip">${n===11?'♝':n===12?'♛':n===13?'♚':s}</span><span class="corner bottom">${r}<small>${s}</small></span>`;if(tap){el.setAttribute('aria-pressed',selected.has(c));el.onclick=()=>{if(locked)return;selected.has(c)?selected.delete(c):selected.add(c);renderHand();};}return el;}
-const seat=()=>mode==='online'?(view?.seat??0):0,hand=()=>game?.hands[seat()]?.filter(c=>c!==null)??[],players=()=>mode==='online'?view?.players??[]:names.map(name=>({name,connected:true}));
-const message=()=> (game?.message||'Sẵn sàng để bắt đầu').replace(/Ghế (\d+)/g,(_,n)=>players()[Number(n)-1]?.name||`Ghế ${n}`);
-const isTurn=()=>game?.phase==='playing'&&game.turn===seat()&&(mode!=='online'||connection==='connected')&&!locked;
-function renderHand(){const cs=hand().slice().sort((a,b)=>reversed?b-a:a-b);for(const c of [...selected])if(!cs.includes(c))selected.delete(c);$('hand').replaceChildren(...cs.map(c=>card(c,true)));const chosen=[...selected].sort((a,b)=>a-b),valid=legal.some(m=>m.length===chosen.length&&m.slice().sort((a,b)=>a-b).every((c,i)=>c===chosen[i]));$('play').disabled=!isTurn()||!valid;$('pass').disabled=!isTurn()||!game.board.length;$('clear').disabled=!selected.size;$('hint').hidden=mode==='online';$('hint').disabled=!isTurn()||busy;$('selected-status').textContent=chosen.length?`${chosen.length} lá${valid?' · Hợp lệ':' · Chưa hợp lệ'}`:'Chạm bài để chọn';}
-function render(){if(!tableActive||!view&&mode==='online')return;$('home-screen').hidden=true;$('table-screen').hidden=false;const ps=players(),me=seat();$('mode-label').textContent=mode==='online'?`PHÒNG ${view.code}`:`ĐẤU MÁY · ${ps.length} NGƯỜI`;$('connection').textContent=mode==='online'?(connection==='connected'?'Đã kết nối':connection==='connecting'?'Đang kết nối…':'Mất kết nối · Đang thử lại…'):'';$('connection').className=connection==='connected'?'':'offline';$('opponents').replaceChildren();ps.map((p,i)=>({...p,index:i})).filter(p=>p.index!==me).forEach((p,j)=>{const el=document.createElement('div');el.className=`seat ${game?.phase==='playing'&&game.turn===p.index?'active':''} ${!p.connected?'disconnected':''}`;el.dataset.position=j;const avatar=document.createElement('span');avatar.className='avatar';avatar.textContent=p.name.slice(0,1).toUpperCase();const title=document.createElement('strong');title.textContent=p.name;const status=document.createElement('small');status.className='presence';status.textContent=!p.connected?'● Mất kết nối':game?.phase==='bidding'?(game.bids[p.index]===null?'Đang chọn…':game.bids[p.index]?'Báo Sâm!':'Chơi thường'):game?.phase==='playing'?(game.hands[p.index].length===1?'BÁO MỘT':`${game.hands[p.index].length} lá${game.passed[p.index]?' · Bỏ lượt':''}`):p.ready?'✓ Sẵn sàng':'Đang chờ';const score=document.createElement('span');score.className='seat-score';score.textContent=`${game?.scores[p.index]??0} điểm`;el.append(avatar,title,status,score);$('opponents').append(el);});
-$('table').dataset.players=ps.length;$('room-label').textContent=mode==='online'?`SÂM LỐC · ${view.code}`:'SÂM LỐC';$('board').replaceChildren(...(game?.board||[]).map(c=>card(c)));$('turn-status').textContent=!game?'Mời bạn bè vào bàn':game.phase==='playing'?`${game.turn===me?'Đến lượt bạn':`Lượt ${ps[game.turn]?.name}`} · ${message()}`:game.phase==='bidding'?'Báo Sâm hay chơi thường?':message();$('lobby').hidden=mode==='offline'||!!game&&game.phase!=='finished';$('lobby-note').textContent=mode==='online'?`${ps.length}/${view.capacity} người · ${ps.filter(p=>p.ready).length} sẵn sàng`:'';$('ready').textContent=view?.players[me]?.ready?'Hủy sẵn sàng':'Sẵn sàng';$('ready').disabled=mode==='online'&&connection!=='connected';$('bid-controls').hidden=game?.phase!=='bidding'||game?.bids[me]!==null;$('bid-yes').disabled=mode==='online'&&connection!=='connected';$('bid-no').disabled=$('bid-yes').disabled;$('show-result').hidden=game?.phase!=='finished';$('my-name').textContent=ps[me]?.name||'Bạn';$('my-score').textContent=`${game?.scores[me]??0} điểm`;legal=game?engine({cmd:'legal',cards:hand(),board:game.board}):[];renderHand();if(game?.phase==='finished'){const key=`${mode}:${mode==='online'?view.round:session}:${game.revision}`;if(resultKey!==key){resultKey=key;showResult();}}scheduleAI();}
-function showResult(){const ps=players();$('result-title').textContent=game.winner===null?'Thối 2!':`${ps[game.winner]?.name} thắng!`;$('result-detail').textContent=message();$('result-scores').replaceChildren(...ps.map((p,i)=>{const row=document.createElement('div');row.className='result-row';const n=document.createElement('strong');n.textContent=p.name;const score=document.createElement('span');score.textContent=`${game.delta[i]>=0?'+':''}${game.delta[i]} · Tổng ${game.scores[i]}`;row.append(n,score);return row;}));const detail=document.createElement('p');detail.className='note';detail.textContent=game.details.map(s=>s.replace(/Ghế (\d+)/g,(_,n)=>ps[Number(n)-1]?.name)).join(' · ');$('result-scores').append(detail);if(!$('result-dialog').open)$('result-dialog').showModal();}
-function updateState(next){tableActive=true;game=next;selected.clear();if(mode==='offline'&&game.phase==='bidding'){for(let i=1;i<game.hands.length;i++)if(game.bids[i]===null)game=engine({cmd:'action',state:game,player:i,kind:'bid',bid:false});}try{persist();}catch(e){toast(e.message);}render();}
-function act(kind,cards=[],bid=false){if(locked)return;if(mode==='online'){online.send({type:'action',kind,cards,bid});return;}try{stopAI();updateState(engine({cmd:'action',state:game,player:0,kind,cards,bid}));}catch(e){toast(e.message);scheduleAI();}}
-function scheduleAI(){if(mode!=='offline'||$('table-screen').hidden||document.hidden||!game||busy||locked||game.phase!=='playing'||game.turn===0)return;busy=true;const revision=game.revision,id=++aiSeq;worker=new Worker(new URL('./ai-worker.js',import.meta.url),{type:'module'});const started=performance.now();worker.onmessage=e=>{if(e.data.id!==id||game.revision!==revision||mode!=='offline')return;setTimeout(()=>{if(id!==aiSeq||$('table-screen').hidden)return;worker?.terminate();worker=null;busy=false;if(e.data.error){toast(e.data.error);return;}try{const cs=e.data.cards;updateState(engine({cmd:'action',state:game,player:game.turn,kind:cs.length?'play':'pass',cards:cs}));}catch(err){toast(err.message);}},Math.max(0,500-(performance.now()-started)));};worker.onerror=()=>{stopAI();toast('Máy chưa tính được. Về trang chính rồi Chơi tiếp để thử lại.');};worker.postMessage({id,request:{cmd:'bot',state:game,level,seed:seed()}});}
-const online=new Online(v=>{if(mode!=='online')return;const changed=game?.revision!==v.game?.revision||game?.phase!==v.game?.phase;view=v;game=v.game;names=v.players.map(p=>p.name);if(changed)selected.clear();render();},toast,state=>{connection=state;if(mode==='online'&&view)render();});
-function setup(isOnline=false){setupMode=isOnline?'online':'offline';$('setup-title').textContent=isOnline?'Tạo bàn Sâm Lốc':'Thử tài với máy';$('bot-settings').hidden=isOnline;$('setup-error').textContent='';$('setup-dialog').showModal();}
-$('setup-form').onsubmit=async e=>{e.preventDefault();const name=$('nickname').value.trim()||'Bạn',capacity=Number($('capacity').value),rules={instant:$('instant').checked,obligation:$('obligation').checked};try{localStorage.setItem('sam-loc-nickname',name);if(setupMode==='online'){tableActive=true;stopAI();mode='online';view=null;await online.enter('create',{name,capacity,rules});$('resume-room').hidden=false;}else{online.disconnect();mode='offline';names=[name,...['Minh','An','Linh','Phong'].slice(0,capacity-1)];level=Number($('difficulty').value);session=crypto.randomUUID();stopAI();updateState(engine({cmd:'new',players:capacity,seed:seed(),rules}));}$('setup-dialog').close();$('online-dialog').close();}catch(err){$('setup-error').textContent=err.message;}};
-$('play-bot').onclick=()=>setup();$('play-online').onclick=()=>{$('online-error').textContent='';$('online-dialog').showModal();};$('create-room').onclick=()=>setup(true);$('join-form').onsubmit=async e=>{e.preventDefault();try{tableActive=true;stopAI();mode='online';view=null;await online.enter('join',{code:$('join-code').value.trim().toUpperCase(),name:$('join-name').value});$('online-dialog').close();$('resume-room').hidden=false;}catch(err){$('online-error').textContent=err.message;}};
-$('resume-room').onclick=()=>{tableActive=true;mode='online';stopAI();if(!online.resume())toast('Chưa có phòng đã lưu');};$('continue-game').onclick=()=>{if(!saved)return;online.disconnect();mode='offline';names=saved.names;level=saved.level;session=crypto.randomUUID();updateState(saved.game);};$('home').onclick=home;$('ready').onclick=()=>online.send({type:'ready'});$('copy-room').onclick=async()=>{try{await navigator.clipboard.writeText(`${location.origin}/?room=${view.code}`);toast('Đã chép link mời bạn');}catch{toast(`Mã phòng: ${view.code}`);}};
-$('bid-yes').onclick=()=>act('bid',[],true);$('bid-no').onclick=()=>act('bid',[],false);$('play').onclick=()=>act('play',[...selected]);$('pass').onclick=()=>act('pass');$('clear').onclick=()=>{selected.clear();renderHand();};$('sort').onclick=()=>{reversed=!reversed;renderHand();};$('hint').onclick=()=>{if(!isTurn())return;const choices=legal.slice().sort((a,b)=>b.length-a.length||a[0]-b[0]);if(!choices.length){toast('Không có bộ chặn hợp lệ. Bạn có thể bỏ lượt.');return;}selected=new Set(choices[0]);renderHand();};$('show-result').onclick=showResult;$('result-board').onclick=()=>$('result-dialog').close();$('result-new').onclick=()=>{$('result-dialog').close();if(mode==='online'){online.send({type:'ready'});return;}stopAI();session=crypto.randomUUID();updateState(engine({cmd:'new',players:names.length,seed:seed(),scores:game.scores,first:game.winner??0,rules:game.rules}));};
-for(const d of document.querySelectorAll('dialog')){d.querySelectorAll('.close').forEach(b=>b.onclick=e=>{e.preventDefault();d.close();});let down=false;const outside=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom);};d.addEventListener('pointerdown',e=>down=outside(e));d.addEventListener('click',e=>{if(down&&outside(e))d.close();down=false;});}
-$('app-info').onclick=()=>$('about-dialog').showModal();$('game-rules').onclick=$('help').onclick=()=>$('help-dialog').showModal();const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);$('ios-install').hidden=!ios;setupWebClipInstall({isIOS:ios});let prompt;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt=e;$('install-app').hidden=false;});$('install-app').onclick=async()=>{await prompt?.prompt();$('install-app').hidden=true;};const build=document.querySelector('meta[name="samloc-build"]')?.content;createPWA({updated:!!consumeUpdateTransaction(build),prepare:async()=>{if(mode==='online'&&game?.phase!=='finished')throw Error('Cập nhật sau khi ván online kết thúc.');persist();return {};},lock:value=>{locked=value;if(value)stopAI();else scheduleAI();if(game)renderHand();},canOpenUpdate:()=>$('table-screen').hidden||game?.phase==='finished',onError:toast});
-window.addEventListener('pagehide',()=>{try{persist();}catch{}stopAI();});window.addEventListener('pageshow',()=>{if(mode==='offline'&&!$('table-screen').hidden)scheduleAI();});document.addEventListener('visibilitychange',()=>{if(document.hidden){try{persist();}catch{}stopAI();}else scheduleAI();});setInterval(()=>{if(mode==='online'&&view?.deadline&&game?.phase!=='finished'){$('countdown').textContent=`${Math.max(0,Math.ceil((view.deadline-Date.now()-(view.serverNow-view.receivedAt))/1000))}s`;}else $('countdown').textContent='';},250);
-for(const event of ['gesturestart','gesturechange','gestureend'])document.addEventListener(event,e=>e.preventDefault(),{passive:false});document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault();},{passive:false});try{const n=localStorage.getItem('sam-loc-nickname');if(n){$('nickname').value=n;$('join-name').value=n;}}catch{}const invite=new URL(location.href).searchParams.get('room');home();if(invite&&/^[A-HJ-NP-Z2-9]{6}$/.test(invite)){$('join-code').value=invite;$('online-dialog').showModal();}
+import { loadEngine } from "./engine.js";
+import { Online } from "./online.js";
+import { createPWA, consumeUpdateTransaction } from "./pwa.js";
+import { setupWebClipInstall } from "./webclip.js";
+const $ = (id) => document.getElementById(id),
+  engine = await loadEngine(),
+  SAVE = "sam-loc-offline";
+let game = null,
+  mode = "offline",
+  names = [],
+  selected = new Set(),
+  legal = [],
+  level = 1,
+  session = null,
+  view = null,
+  busy = false,
+  locked = false,
+  worker = null,
+  aiSeq = 0,
+  connection = "connected",
+  resultKey = "",
+  setupMode = "offline",
+  reversed = false,
+  tableActive = false;
+const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+let saved = null;
+try {
+  saved = JSON.parse(localStorage.getItem(SAVE));
+} catch {}
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => ($("toast").hidden = true), 4500);
+}
+function persist() {
+  if (mode === "offline" && game) {
+    try {
+      localStorage.setItem(SAVE, JSON.stringify({ game, names, level }));
+      saved = { game, names, level };
+      $("continue-game").hidden = false;
+    } catch {
+      throw Error("Chưa lưu được ván bài. Bộ nhớ có thể đã đầy.");
+    }
+  }
+}
+function stopAI() {
+  worker?.terminate();
+  worker = null;
+  busy = false;
+  aiSeq++;
+}
+function home() {
+  tableActive = false;
+  stopAI();
+  if (mode === "offline")
+    try {
+      persist();
+    } catch (e) {
+      toast(e.message);
+    }
+  $("table-screen").hidden = true;
+  $("home-screen").hidden = false;
+  $("resume-room").hidden = !localStorage.getItem("sam-loc-room");
+  $("continue-game").hidden = !saved;
+}
+function card(c, tap = false) {
+  const n = Math.floor(c / 4) + 3,
+    suit = c % 4,
+    r = n === 15 ? "2" : { 11: "J", 12: "Q", 13: "K", 14: "A" }[n] || String(n),
+    s = ["♣", "♠", "♥", "♦"][suit],
+    el = document.createElement(tap ? "button" : "span");
+  el.className = `card ${suit >= 2 ? "red" : ""} ${selected.has(c) && tap ? "selected" : ""}`;
+  el.dataset.card = c;
+  el.setAttribute("aria-label", `${r} ${["tép", "bích", "cơ", "rô"][suit]}`);
+  el.innerHTML = `<span class="corner">${r}<small>${s}</small></span><span class="pip">${n === 11 ? "♝" : n === 12 ? "♛" : n === 13 ? "♚" : s}</span><span class="corner bottom">${r}<small>${s}</small></span>`;
+  if (tap) {
+    el.setAttribute("aria-pressed", selected.has(c));
+    el.onclick = () => {
+      if (locked) return;
+      selected.has(c) ? selected.delete(c) : selected.add(c);
+      renderHand();
+    };
+  }
+  return el;
+}
+const seat = () => (mode === "online" ? (view?.seat ?? 0) : 0),
+  hand = () => game?.hands[seat()]?.filter((c) => c !== null) ?? [],
+  players = () =>
+    mode === "online"
+      ? (view?.players ?? [])
+      : names.map((name) => ({ name, connected: true }));
+const message = () =>
+  (game?.message || "Sẵn sàng để bắt đầu").replace(
+    /Ghế (\d+)/g,
+    (_, n) => players()[Number(n) - 1]?.name || `Ghế ${n}`,
+  );
+const isTurn = () =>
+  game?.phase === "playing" &&
+  game.turn === seat() &&
+  (mode !== "online" || connection === "connected") &&
+  !locked;
+function renderHand() {
+  const cs = hand()
+    .slice()
+    .sort((a, b) => (reversed ? b - a : a - b));
+  for (const c of [...selected]) if (!cs.includes(c)) selected.delete(c);
+  $("hand").replaceChildren(...cs.map((c) => card(c, true)));
+  const chosen = [...selected].sort((a, b) => a - b),
+    valid = legal.some(
+      (m) =>
+        m.length === chosen.length &&
+        m
+          .slice()
+          .sort((a, b) => a - b)
+          .every((c, i) => c === chosen[i]),
+    );
+  $("play").disabled = !isTurn() || !valid;
+  $("pass").disabled = !isTurn() || !game.board.length;
+  $("clear").disabled = !selected.size;
+  $("hint").hidden = mode === "online";
+  $("hint").disabled = !isTurn() || busy;
+  $("selected-status").textContent = chosen.length
+    ? `${chosen.length} lá${valid ? " · Hợp lệ" : " · Chưa hợp lệ"}`
+    : "Chạm bài để chọn";
+}
+function render() {
+  if (!tableActive || (!view && mode === "online")) return;
+  $("home-screen").hidden = true;
+  $("table-screen").hidden = false;
+  const ps = players(),
+    me = seat();
+  $("mode-label").textContent =
+    mode === "online" ? `PHÒNG ${view.code}` : `ĐẤU MÁY · ${ps.length} NGƯỜI`;
+  $("connection").textContent =
+    mode === "online"
+      ? connection === "connected"
+        ? "Đã kết nối"
+        : connection === "connecting"
+          ? "Đang kết nối…"
+          : "Mất kết nối · Đang thử lại…"
+      : "";
+  $("connection").className = connection === "connected" ? "" : "offline";
+  $("opponents").replaceChildren();
+  ps.map((p, i) => ({ ...p, index: i }))
+    .filter((p) => p.index !== me)
+    .forEach((p, j) => {
+      const el = document.createElement("div");
+      el.className = `seat ${game?.phase === "playing" && game.turn === p.index ? "active" : ""} ${!p.connected ? "disconnected" : ""}`;
+      el.dataset.position = j;
+      const avatar = document.createElement("span");
+      avatar.className = "avatar";
+      avatar.textContent = p.name.slice(0, 1).toUpperCase();
+      const title = document.createElement("strong");
+      title.textContent = p.name;
+      const status = document.createElement("small");
+      status.className = "presence";
+      status.textContent = !p.connected
+        ? "● Mất kết nối"
+        : game?.phase === "bidding"
+          ? game.bids[p.index] === null
+            ? "Đang chọn…"
+            : game.bids[p.index]
+              ? "Báo Sâm!"
+              : "Chơi thường"
+          : game?.phase === "playing"
+            ? game.hands[p.index].length === 1
+              ? "BÁO MỘT"
+              : `${game.hands[p.index].length} lá${game.passed[p.index] ? " · Bỏ lượt" : ""}`
+            : p.ready
+              ? "✓ Sẵn sàng"
+              : "Đang chờ";
+      const score = document.createElement("span");
+      score.className = "seat-score";
+      score.textContent = `${game?.scores[p.index] ?? 0} điểm`;
+      el.append(avatar, title, status, score);
+      $("opponents").append(el);
+    });
+  $("table").dataset.players = ps.length;
+  $("room-label").textContent =
+    mode === "online" ? `SÂM LỐC · ${view.code}` : "SÂM LỐC";
+  $("board").replaceChildren(...(game?.board || []).map((c) => card(c)));
+  $("turn-status").textContent = !game
+    ? "Mời bạn bè vào bàn"
+    : game.phase === "playing"
+      ? `${game.turn === me ? "Đến lượt bạn" : `Lượt ${ps[game.turn]?.name}`} · ${message()}`
+      : game.phase === "bidding"
+        ? "Báo Sâm hay chơi thường?"
+        : message();
+  $("lobby").hidden =
+    mode === "offline" || (!!game && game.phase !== "finished");
+  $("lobby-note").textContent =
+    mode === "online"
+      ? `${ps.length}/${view.capacity} người · ${ps.filter((p) => p.ready).length} sẵn sàng`
+      : "";
+  $("ready").textContent = view?.players[me]?.ready
+    ? "Hủy sẵn sàng"
+    : "Sẵn sàng";
+  $("ready").disabled = mode === "online" && connection !== "connected";
+  $("bid-controls").hidden =
+    game?.phase !== "bidding" || game?.bids[me] !== null;
+  $("bid-yes").disabled = mode === "online" && connection !== "connected";
+  $("bid-no").disabled = $("bid-yes").disabled;
+  $("show-result").hidden = game?.phase !== "finished";
+  $("my-name").textContent = ps[me]?.name || "Bạn";
+  $("my-score").textContent = `${game?.scores[me] ?? 0} điểm`;
+  legal = game
+    ? engine({ cmd: "legal", cards: hand(), board: game.board })
+    : [];
+  renderHand();
+  if (game?.phase === "finished") {
+    const key = `${mode}:${mode === "online" ? view.round : session}:${game.revision}`;
+    if (resultKey !== key) {
+      resultKey = key;
+      showResult();
+    }
+  }
+  scheduleAI();
+}
+function showResult() {
+  const ps = players();
+  $("result-title").textContent =
+    game.winner === null ? "Thối 2!" : `${ps[game.winner]?.name} thắng!`;
+  $("result-detail").textContent = message();
+  $("result-scores").replaceChildren(
+    ...ps.map((p, i) => {
+      const row = document.createElement("div");
+      row.className = "result-row";
+      const n = document.createElement("strong");
+      n.textContent = p.name;
+      const score = document.createElement("span");
+      score.textContent = `${game.delta[i] >= 0 ? "+" : ""}${game.delta[i]} · Tổng ${game.scores[i]}`;
+      row.append(n, score);
+      return row;
+    }),
+  );
+  const detail = document.createElement("p");
+  detail.className = "note";
+  detail.textContent = game.details
+    .map((s) => s.replace(/Ghế (\d+)/g, (_, n) => ps[Number(n) - 1]?.name))
+    .join(" · ");
+  $("result-scores").append(detail);
+  if (!$("result-dialog").open) $("result-dialog").showModal();
+}
+function updateState(next) {
+  tableActive = true;
+  game = next;
+  selected.clear();
+  if (mode === "offline" && game.phase === "bidding") {
+    for (let i = 1; i < game.hands.length; i++)
+      if (game.bids[i] === null)
+        game = engine({
+          cmd: "action",
+          state: game,
+          player: i,
+          kind: "bid",
+          bid: false,
+        });
+  }
+  try {
+    persist();
+  } catch (e) {
+    toast(e.message);
+  }
+  render();
+}
+function act(kind, cards = [], bid = false) {
+  if (locked) return;
+  if (mode === "online") {
+    online.send({ type: "action", kind, cards, bid });
+    return;
+  }
+  try {
+    stopAI();
+    updateState(
+      engine({ cmd: "action", state: game, player: 0, kind, cards, bid }),
+    );
+  } catch (e) {
+    toast(e.message);
+    scheduleAI();
+  }
+}
+function scheduleAI() {
+  if (
+    mode !== "offline" ||
+    $("table-screen").hidden ||
+    document.hidden ||
+    !game ||
+    busy ||
+    locked ||
+    game.phase !== "playing" ||
+    game.turn === 0
+  )
+    return;
+  busy = true;
+  const revision = game.revision,
+    id = ++aiSeq;
+  worker = new Worker(new URL("./ai-worker.js", import.meta.url), {
+    type: "module",
+  });
+  const started = performance.now();
+  worker.onmessage = (e) => {
+    if (e.data.id !== id || game.revision !== revision || mode !== "offline")
+      return;
+    setTimeout(
+      () => {
+        if (id !== aiSeq || $("table-screen").hidden) return;
+        worker?.terminate();
+        worker = null;
+        busy = false;
+        if (e.data.error) {
+          toast(e.data.error);
+          return;
+        }
+        try {
+          const cs = e.data.cards;
+          updateState(
+            engine({
+              cmd: "action",
+              state: game,
+              player: game.turn,
+              kind: cs.length ? "play" : "pass",
+              cards: cs,
+            }),
+          );
+        } catch (err) {
+          toast(err.message);
+        }
+      },
+      Math.max(0, 500 - (performance.now() - started)),
+    );
+  };
+  worker.onerror = () => {
+    stopAI();
+    toast("Máy chưa tính được. Về trang chính rồi Chơi tiếp để thử lại.");
+  };
+  worker.postMessage({
+    id,
+    request: { cmd: "bot", state: game, level, seed: seed() },
+  });
+}
+const online = new Online(
+  (v) => {
+    if (mode !== "online") return;
+    const changed =
+      game?.revision !== v.game?.revision || game?.phase !== v.game?.phase;
+    view = v;
+    game = v.game;
+    names = v.players.map((p) => p.name);
+    if (changed) selected.clear();
+    render();
+  },
+  toast,
+  (state) => {
+    connection = state;
+    if (mode === "online" && view) render();
+  },
+);
+function setup(isOnline = false) {
+  setupMode = isOnline ? "online" : "offline";
+  $("setup-title").textContent = isOnline
+    ? "Tạo bàn Sâm Lốc"
+    : "Thử tài với máy";
+  $("bot-settings").hidden = isOnline;
+  $("setup-error").textContent = "";
+  $("setup-dialog").showModal();
+}
+$("setup-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $("nickname").value.trim() || "Bạn",
+    capacity = Number($("capacity").value),
+    rules = {
+      instant: $("instant").checked,
+      obligation: $("obligation").checked,
+    };
+  try {
+    localStorage.setItem("sam-loc-nickname", name);
+    if (setupMode === "online") {
+      tableActive = true;
+      stopAI();
+      mode = "online";
+      view = null;
+      await online.enter("create", { name, capacity, rules });
+      $("resume-room").hidden = false;
+    } else {
+      online.disconnect();
+      mode = "offline";
+      names = [name, ...["Minh", "An", "Linh", "Phong"].slice(0, capacity - 1)];
+      level = Number($("difficulty").value);
+      session = crypto.randomUUID();
+      stopAI();
+      updateState(
+        engine({ cmd: "new", players: capacity, seed: seed(), rules }),
+      );
+    }
+    $("setup-dialog").close();
+    $("online-dialog").close();
+  } catch (err) {
+    $("setup-error").textContent = err.message;
+  }
+};
+$("play-bot").onclick = () => setup();
+$("play-online").onclick = () => {
+  $("online-error").textContent = "";
+  $("online-dialog").showModal();
+};
+$("create-room").onclick = () => setup(true);
+$("join-form").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    tableActive = true;
+    stopAI();
+    mode = "online";
+    view = null;
+    await online.enter("join", {
+      code: $("join-code").value.trim().toUpperCase(),
+      name: $("join-name").value,
+    });
+    $("online-dialog").close();
+    $("resume-room").hidden = false;
+  } catch (err) {
+    $("online-error").textContent = err.message;
+  }
+};
+$("resume-room").onclick = () => {
+  tableActive = true;
+  mode = "online";
+  stopAI();
+  if (!online.resume()) toast("Chưa có phòng đã lưu");
+};
+$("continue-game").onclick = () => {
+  if (!saved) return;
+  online.disconnect();
+  mode = "offline";
+  names = saved.names;
+  level = saved.level;
+  session = crypto.randomUUID();
+  updateState(saved.game);
+};
+$("home").onclick = home;
+$("ready").onclick = () => online.send({ type: "ready" });
+$("copy-room").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(
+      `${location.origin}/?room=${view.code}`,
+    );
+    toast("Đã chép link mời bạn");
+  } catch {
+    toast(`Mã phòng: ${view.code}`);
+  }
+};
+$("bid-yes").onclick = () => act("bid", [], true);
+$("bid-no").onclick = () => act("bid", [], false);
+$("play").onclick = () => act("play", [...selected]);
+$("pass").onclick = () => act("pass");
+$("clear").onclick = () => {
+  selected.clear();
+  renderHand();
+};
+$("sort").onclick = () => {
+  reversed = !reversed;
+  renderHand();
+};
+$("hint").onclick = () => {
+  if (!isTurn()) return;
+  const choices = legal
+    .slice()
+    .sort((a, b) => b.length - a.length || a[0] - b[0]);
+  if (!choices.length) {
+    toast("Không có bộ chặn hợp lệ. Bạn có thể bỏ lượt.");
+    return;
+  }
+  selected = new Set(choices[0]);
+  renderHand();
+};
+$("show-result").onclick = showResult;
+$("result-board").onclick = () => $("result-dialog").close();
+$("result-new").onclick = () => {
+  $("result-dialog").close();
+  if (mode === "online") {
+    online.send({ type: "ready" });
+    return;
+  }
+  stopAI();
+  session = crypto.randomUUID();
+  updateState(
+    engine({
+      cmd: "new",
+      players: names.length,
+      seed: seed(),
+      scores: game.scores,
+      first: game.winner ?? 0,
+      rules: game.rules,
+    }),
+  );
+};
+for (const d of document.querySelectorAll("dialog")) {
+  d.querySelectorAll(".close").forEach(
+    (b) =>
+      (b.onclick = (e) => {
+        e.preventDefault();
+        d.close();
+      }),
+  );
+  let down = false;
+  const outside = (e) => {
+    const r = d.getBoundingClientRect();
+    return (
+      e.target === d &&
+      (e.clientX < r.left ||
+        e.clientX > r.right ||
+        e.clientY < r.top ||
+        e.clientY > r.bottom)
+    );
+  };
+  d.addEventListener("pointerdown", (e) => (down = outside(e)));
+  d.addEventListener("click", (e) => {
+    if (down && outside(e)) d.close();
+    down = false;
+  });
+}
+$("app-info").onclick = () => $("about-dialog").showModal();
+$("game-rules").onclick = $("help").onclick = () =>
+  $("help-dialog").showModal();
+const ios =
+  /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+$("ios-install").hidden = !ios;
+setupWebClipInstall({ isIOS: ios });
+let prompt;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  prompt = e;
+  $("install-app").hidden = false;
+});
+$("install-app").onclick = async () => {
+  await prompt?.prompt();
+  $("install-app").hidden = true;
+};
+const build = document.querySelector('meta[name="samloc-build"]')?.content;
+createPWA({
+  updated: !!consumeUpdateTransaction(build),
+  prepare: async () => {
+    if (mode === "online" && game?.phase !== "finished")
+      throw Error("Cập nhật sau khi ván online kết thúc.");
+    persist();
+    return {};
+  },
+  lock: (value) => {
+    locked = value;
+    if (value) stopAI();
+    else scheduleAI();
+    if (game) renderHand();
+  },
+  canOpenUpdate: () => $("table-screen").hidden || game?.phase === "finished",
+  onError: toast,
+});
+window.addEventListener("pagehide", () => {
+  try {
+    persist();
+  } catch {}
+  stopAI();
+});
+window.addEventListener("pageshow", () => {
+  if (mode === "offline" && !$("table-screen").hidden) scheduleAI();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    try {
+      persist();
+    } catch {}
+    stopAI();
+  } else scheduleAI();
+});
+setInterval(() => {
+  if (mode === "online" && view?.deadline && game?.phase !== "finished") {
+    $("countdown").textContent =
+      `${Math.max(0, Math.ceil((view.deadline - Date.now() - (view.serverNow - view.receivedAt)) / 1000))}s`;
+  } else $("countdown").textContent = "";
+}, 250);
+for (const event of ["gesturestart", "gesturechange", "gestureend"])
+  document.addEventListener(event, (e) => e.preventDefault(), {
+    passive: false,
+  });
+document.addEventListener(
+  "touchmove",
+  (e) => {
+    if (e.touches.length > 1) e.preventDefault();
+  },
+  { passive: false },
+);
+try {
+  const n = localStorage.getItem("sam-loc-nickname");
+  if (n) {
+    $("nickname").value = n;
+    $("join-name").value = n;
+  }
+} catch {}
+const invite = new URL(location.href).searchParams.get("room");
+home();
+if (invite && /^[A-HJ-NP-Z2-9]{6}$/.test(invite)) {
+  $("join-code").value = invite;
+  $("online-dialog").showModal();
+}

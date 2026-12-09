@@ -1,42 +1,457 @@
-<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#123f35"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Sâm Lốc"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="description" content="Sâm Lốc 2–5 người, offline với máy và online cùng bạn bè."><title>Sâm Lốc</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/app.css"></head><body aria-busy="true"><div id="splash" role="status"><div class="splash-cards">♠ ♥ ♣</div><h1>Sâm Lốc</h1><p id="splash-status">Một tay bài. Cả bàn vui.</p><button id="splash-retry" hidden>Thử lại</button><small><!-- app-version --></small></div>
-<div class="app"><header><button id="home" class="brand" aria-label="Trang chính"><img src="/icon-192.png" width="42" height="42" alt=""><span>Sâm Lốc<small>MỘT TAY BÀI. CẢ BÀN VUI.</small></span></button><nav><button id="install-app" class="icon-button" hidden aria-label="Cài ứng dụng">↓</button><button id="webclip-install" class="icon-button" hidden aria-label="Cài Web Clip">▣</button><button id="app-info" class="icon-button" aria-label="Thông tin ứng dụng"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg><span id="app-info-badge" class="update-badge" hidden></span></button></nav></header>
-<main id="home-screen"><div class="home-copy"><span class="eyebrow">HẸN NHAU MỘT VÁN</span><h1>Bài đã sẵn.<br><em>Chờ bạn thôi.</em></h1><p>Luật quen, nhịp vui.<br>Một bàn Sâm cho cả hội.</p></div><div class="hero-cards" aria-hidden="true"><span>A<small>♠</small></span><span class="red">K<small>♥</small></span><span>Q<small>♣</small></span></div><div class="home-actions"><button id="continue-game" class="mode-card" hidden><span>↗</span><strong>Chơi tiếp ván offline<small>Tiếp tục tay bài đang lưu</small></strong></button><button id="resume-room" class="mode-card" hidden><span>⌁</span><strong>Quay lại phòng<small>Nhận lại ghế và bài của bạn</small></strong></button><button id="play-bot" class="mode-card"><span>♠</span><strong>Thử tài với máy<small>2–5 người · Chơi offline</small></strong><b>↗</b></button><button id="play-online" class="mode-card"><span>⌁</span><strong>Hẹn bạn online<small>Tạo phòng hoặc nhập mã</small></strong><b>↗</b></button></div><p class="home-note">Không cần tài khoản · Offline sau lần tải đầu</p></main>
-<main id="table-screen" hidden><div class="table-heading"><span id="mode-label" class="eyebrow"></span><span id="connection" role="status"></span><button id="game-rules" class="icon-button" aria-label="Luật chơi">?</button></div><div id="table" class="table"><div id="opponents"></div><section id="center"><span id="room-label"></span><div id="board" aria-label="Bài trên bàn"></div><p id="turn-status" role="status" aria-live="polite"></p><strong id="countdown"></strong><div id="lobby"><p id="lobby-note"></p><button id="ready" class="primary">Sẵn sàng</button><button id="copy-room" class="secondary">Chép link mời bạn</button></div><div id="bid-controls" hidden><button id="bid-yes" class="primary">Báo Sâm</button><button id="bid-no" class="secondary">Chơi thường</button></div><button id="show-result" class="primary" hidden>Xem kết quả</button></section></div><div class="hand-heading"><strong id="my-name">Bạn</strong><span id="my-score">0 điểm</span><span id="selected-status" role="status">Chạm bài để chọn</span></div><div id="hand" aria-label="Bài trên tay"></div><div class="game-actions"><button id="sort" class="secondary">Xếp bài</button><button id="hint" class="secondary">Gợi ý</button><button id="clear" class="secondary">Bỏ chọn</button><button id="pass" class="secondary">Bỏ lượt</button><button id="play" class="primary">Đánh</button></div></main><footer><span>HIẾU ĐẶNG · RUST / WASM</span><span><!-- app-version --></span></footer></div>
-<dialog id="setup-dialog"><form id="setup-form"><div class="dialog-top"><span class="eyebrow">BÀN BÀI CỦA BẠN</span><button type="button" class="close" aria-label="Đóng">×</button></div><h2 id="setup-title">Thử tài với máy</h2><label for="nickname">Tên của bạn</label><input id="nickname" maxlength="24" value="Bạn" required><label for="capacity">Số người trong bàn</label><select id="capacity"><option value="2">2 người</option><option value="3">3 người</option><option value="4" selected>4 người</option><option value="5">5 người</option></select><div id="bot-settings"><label for="difficulty">Độ khó của máy</label><select id="difficulty"><option value="0">Dễ · Làm quen</option><option value="1" selected>Vừa · Giữ bộ</option><option value="2">Khó · Tính trước</option></select></div><fieldset><legend>Luật của bàn</legend><label class="setting"><span>Ăn trắng</span><input id="instant" type="checkbox"></label><label class="setting"><span>Đền làng khi báo một</span><input id="obligation" type="checkbox" checked></label></fieldset><p id="setup-error" role="alert"></p><button class="primary" type="submit">Bắt đầu</button></form></dialog>
-<dialog id="online-dialog"><div class="dialog-top"><span class="eyebrow">HẸN BẠN ONLINE</span><button class="close" aria-label="Đóng">×</button></div><h2>Cùng nhau một ván nhé?</h2><button id="create-room" class="primary">Tạo phòng mới</button><p class="divider">hoặc nhập mã bạn bè</p><form id="join-form"><label for="join-name">Tên của bạn</label><input id="join-name" maxlength="24" value="Bạn" required><label for="join-code">Mã phòng</label><input id="join-code" minlength="6" maxlength="6" placeholder="VD: ABC234" autocapitalize="characters" required><button class="secondary" type="submit">Vào phòng</button></form><p id="online-error" role="alert"></p></dialog>
-<dialog id="help-dialog"><div class="dialog-top"><span class="eyebrow">LUẬT SÂM LỐC</span><button class="close" aria-label="Đóng">×</button></div><h2>Mười lá, một người về.</h2><p>2–5 người, mỗi người 10 lá. 3 → 4 → … → K → A → 2. Không phân biệt chất.</p><p>Rác, đôi, sám, tứ quý hoặc sảnh từ 3 lá. Chặn cùng loại, cùng số lá và lớn hơn. Sảnh không chứa 2. Tứ quý chặt một lá 2 hoặc tứ quý nhỏ.</p><p>Bỏ lượt thì chờ vòng mới. Người đánh cuối dẫn vòng tiếp. Báo Sâm đầu ván: hết bài mà không bị chặn, nhận 20 điểm từ mỗi đối thủ. Bị bắt Sâm: trả tổng 20 × số đối thủ cho người bắt.</p><p>Thua: mỗi lá 1 điểm, thêm 5 mỗi lá 2, thêm 5 nếu chưa đánh lá nào. Chặt: chuyển ngay 15 điểm. Về bằng lá 2: trả mỗi đối thủ 15 điểm.</p><p>Ăn trắng (nếu bật): tứ quý 2, 3 sám, 5 đôi, 10 lá cùng màu hoặc sảnh 10 lá. Nhiều người cùng có: ưu tiên thứ tự từ người dẫn.</p><p>Báo một tự động. Khi bật đền làng: đánh lẻ không phải lá lớn nhất để người ngay sau còn một lá chặn và về ngay thì phải chịu toàn bộ điểm thua.</p><p>Online mỗi lượt 20 giây. Hết giờ tự bỏ lượt; nếu dẫn vòng mới tự đánh lá nhỏ nhất. Mất kết nối vẫn giữ ghế, bài và điểm; kết nối lại chơi tiếp. Mọi người có quyền sẵn sàng như nhau.</p><p id="help-rules"></p></dialog>
-<dialog id="result-dialog"><div class="dialog-top"><span class="eyebrow">KẾT QUẢ VÁN BÀI</span><button class="close" aria-label="Đóng">×</button></div><h2 id="result-title"></h2><p id="result-detail"></p><div id="result-scores"></div><button id="result-new" class="primary">Ván tiếp theo</button><button id="result-board" class="secondary">Xem lại bàn bài</button></dialog>
-<dialog id="about-dialog" aria-labelledby="about-title"><form method="dialog"><div class="dialog-top"><span class="eyebrow">THÔNG TIN ỨNG DỤNG</span><button class="close" aria-label="Đóng">×</button></div><h2 id="about-title">Sâm Lốc</h2><dl class="app-details"><div><dt>Phiên bản</dt><dd><!-- app-version --></dd></div><div><dt>Người tạo</dt><dd>Hiếu Đặng</dd></div></dl><p class="credit">Nền PWA: <a href="https://github.com/datrhi/spider-solitaire" target="_blank" rel="noopener">Spider Solitaire</a>. Engine luật và bot Rust/WASM do Hiếu Đặng phát triển.</p><button id="help" type="button" class="secondary">Cách chơi</button>
-<label class="setting" for="automatic-downloads"><span id="automatic-downloads-label">Tự động tải bản cập nhật</span><input type="checkbox" role="switch" id="automatic-downloads" aria-describedby="automatic-downloads-help" checked></label><p id="automatic-downloads-help" class="note"></p><label class="setting" for="automatic-updates"><span id="automatic-updates-label">Tự động cập nhật</span><input type="checkbox" role="switch" id="automatic-updates" aria-describedby="automatic-updates-help" checked></label><p id="automatic-updates-help" class="note"></p><p id="update-status" role="status" aria-live="polite"></p><progress id="update-download" aria-labelledby="update-status" hidden></progress><p id="update-detail" hidden></p><p id="available-version" class="credit"></p><button type="button" id="download-update" class="primary" hidden>Tải bản cập nhật</button><button type="button" id="about-update" class="primary" hidden>Cập nhật ngay</button><button type="button" id="check-updates" class="secondary" disabled>Kiểm tra cập nhật</button><section id="ios-install" hidden><h3>Cài trên iPhone / iPad</h3><ol><li>Mở game bằng Safari.</li><li>Chọn Chia sẻ → Thêm vào Màn hình chính.</li><li>Bật “Mở dưới dạng ứng dụng web” nếu có, rồi chọn Thêm.</li></ol></section></form></dialog>
-  <dialog id="webclip-dialog" aria-labelledby="webclip-title"><form method="dialog">
-    <div class="dialog-top"><span class="eyebrow">CÀI TRÊN IPHONE / IPAD</span><button class="close" aria-label="Đóng">×</button></div>
-    <div class="webclip-app"><img src="/icon-512.png" width="64" height="64" alt=""><div><h2 id="webclip-title">Sâm Lốc</h2><p>Thêm game vào Màn hình chính bằng Web Clip.</p></div></div>
-    <p id="webclip-safari-help" hidden>Để tải profile, mở hướng dẫn này trong Safari. Nếu trang mở bằng trình duyệt khác, hãy chép địa chỉ và dán vào Safari.</p>
-    <a id="webclip-open-safari" class="primary profile-download" href="/?install=webclip" target="_blank" rel="noopener" hidden>Mở trang tải bằng Safari ↗</a>
-    <a id="webclip-download" class="primary profile-download" href="/sam-loc.mobileconfig">Tải profile Web Clip</a>
-    <p id="webclip-status" role="status" aria-live="polite">Tải profile, rồi làm theo các bước bên dưới.</p>
-    <section id="webclip-guide" aria-labelledby="webclip-guide-title" tabindex="-1">
-      <h3 id="webclip-guide-title">Hoàn tất cài đặt</h3>
-      <ol class="webclip-steps">
-        <li><strong>Cho phép tải profile</strong><p>Trong thông báo của Safari, chọn <b>Cho phép</b>, rồi <b>Đóng</b> khi thấy “Đã tải về hồ sơ”.</p></li>
-        <li><strong>Mở ứng dụng Cài đặt</strong><div class="webclip-settings-preview" aria-hidden="true"><span>⚙ Cài đặt</span><span>Đã tải về hồ sơ <b>›</b></span></div><p>Chọn <b>Đã tải về hồ sơ</b> (Profile Downloaded) bên dưới tài khoản Apple.</p></li>
-        <li><strong>Chọn Cài đặt ở góc trên bên phải</strong><p>Kiểm tra tên <b>Sâm Lốc</b>, nhập mật mã iPhone nếu được hỏi, rồi xác nhận <b>Cài đặt → Xong</b>.</p></li>
-        <li><strong>Mở Sâm Lốc từ Màn hình chính</strong><p>Lần đầu mở cần có mạng để tải game cho chế độ offline.</p></li>
-      </ol>
-      <p class="webclip-note">Cài trong vòng 8 phút sau khi tải. Không thấy hồ sơ? Vào <b>Cài đặt → Cài đặt chung → VPN &amp; Quản lý thiết bị</b>, hoặc tải lại profile.</p>
-    </section>
-    <details class="webclip-details"><summary>Thông tin profile và ứng dụng đã cài</summary>
-      <p>Profile chỉ thêm biểu tượng game, không cài VPN, chứng chỉ hay quản lý thiết bị. File chưa ký nên iOS có thể hiển thị “Chưa xác minh”.</p>
-      <p>Đã cài bản Web Clip cũ? Tải và cài lại profile này để cập nhật tên và icon.</p>
-      <p>Có thể cài cả PWA và Web Clip, nhưng ván đang chơi, cài đặt và bản cập nhật có thể riêng biệt. Cài Web Clip không tự chuyển ván từ PWA.</p>
-      <p>Gỡ tại Cài đặt → Cài đặt chung → VPN &amp; Quản lý thiết bị → Sâm Lốc → Xóa cấu hình. Hãy hoàn tất ván trước khi gỡ.</p>
-    </details>
-    <div class="dialog-actions"><button class="secondary">Đã hiểu</button></div>
-  </form></dialog>
-  <div id="update-feedback" class="update-feedback" popover="manual" role="status" aria-live="polite" aria-atomic="true" hidden>
-    <strong id="update-feedback-title"></strong>
-    <p id="update-feedback-detail"></p>
-    <progress id="update-progress" max="3" value="1" aria-labelledby="update-feedback-detail"></progress>
-  </div>
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#123f35" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Sâm Lốc" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta
+      name="description"
+      content="Sâm Lốc 2–5 người, offline với máy và online cùng bạn bè."
+    />
+    <title>Sâm Lốc</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body aria-busy="true">
+    <div id="splash" role="status">
+      <div class="splash-cards">♠ ♥ ♣</div>
+      <h1>Sâm Lốc</h1>
+      <p id="splash-status">Một tay bài. Cả bàn vui.</p>
+      <button id="splash-retry" hidden>Thử lại</button
+      ><small><!-- app-version --></small>
+    </div>
+    <div class="app">
+      <header>
+        <button id="home" class="brand" aria-label="Trang chính">
+          <img src="/icon-192.png" width="42" height="42" alt="" /><span
+            >Sâm Lốc<small>MỘT TAY BÀI. CẢ BÀN VUI.</small></span
+          >
+        </button>
+        <nav>
+          <button
+            id="install-app"
+            class="icon-button"
+            hidden
+            aria-label="Cài ứng dụng"
+          >
+            ↓</button
+          ><button
+            id="webclip-install"
+            class="icon-button"
+            hidden
+            aria-label="Cài Web Clip"
+          >
+            ▣</button
+          ><button
+            id="app-info"
+            class="icon-button"
+            aria-label="Thông tin ứng dụng"
+          >
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v6m0-10v1" /></svg
+            ><span id="app-info-badge" class="update-badge" hidden></span>
+          </button>
+        </nav>
+      </header>
+      <main id="home-screen">
+        <div class="home-copy">
+          <span class="eyebrow">HẸN NHAU MỘT VÁN</span>
+          <h1>Bài đã sẵn.<br /><em>Chờ bạn thôi.</em></h1>
+          <p>Luật quen, nhịp vui.<br />Một bàn Sâm cho cả hội.</p>
+        </div>
+        <div class="hero-cards" aria-hidden="true">
+          <span>A<small>♠</small></span
+          ><span class="red">K<small>♥</small></span
+          ><span>Q<small>♣</small></span>
+        </div>
+        <div class="home-actions">
+          <button id="continue-game" class="mode-card" hidden>
+            <span>↗</span
+            ><strong
+              >Chơi tiếp ván offline<small
+                >Tiếp tục tay bài đang lưu</small
+              ></strong
+            ></button
+          ><button id="resume-room" class="mode-card" hidden>
+            <span>⌁</span
+            ><strong
+              >Quay lại phòng<small>Nhận lại ghế và bài của bạn</small></strong
+            ></button
+          ><button id="play-bot" class="mode-card">
+            <span>♠</span
+            ><strong
+              >Thử tài với máy<small>2–5 người · Chơi offline</small></strong
+            ><b>↗</b></button
+          ><button id="play-online" class="mode-card">
+            <span>⌁</span
+            ><strong>Hẹn bạn online<small>Tạo phòng hoặc nhập mã</small></strong
+            ><b>↗</b>
+          </button>
+        </div>
+        <p class="home-note">Không cần tài khoản · Offline sau lần tải đầu</p>
+      </main>
+      <main id="table-screen" hidden>
+        <div class="table-heading">
+          <span id="mode-label" class="eyebrow"></span
+          ><span id="connection" role="status"></span
+          ><button id="game-rules" class="icon-button" aria-label="Luật chơi">
+            ?
+          </button>
+        </div>
+        <div id="table" class="table">
+          <div id="opponents"></div>
+          <section id="center">
+            <span id="room-label"></span>
+            <div id="board" aria-label="Bài trên bàn"></div>
+            <p id="turn-status" role="status" aria-live="polite"></p>
+            <strong id="countdown"></strong>
+            <div id="lobby">
+              <p id="lobby-note"></p>
+              <button id="ready" class="primary">Sẵn sàng</button
+              ><button id="copy-room" class="secondary">
+                Chép link mời bạn
+              </button>
+            </div>
+            <div id="bid-controls" hidden>
+              <button id="bid-yes" class="primary">Báo Sâm</button
+              ><button id="bid-no" class="secondary">Chơi thường</button>
+            </div>
+            <button id="show-result" class="primary" hidden>Xem kết quả</button>
+          </section>
+        </div>
+        <div class="hand-heading">
+          <strong id="my-name">Bạn</strong><span id="my-score">0 điểm</span
+          ><span id="selected-status" role="status">Chạm bài để chọn</span>
+        </div>
+        <div id="hand" aria-label="Bài trên tay"></div>
+        <div class="game-actions">
+          <button id="sort" class="secondary">Xếp bài</button
+          ><button id="hint" class="secondary">Gợi ý</button
+          ><button id="clear" class="secondary">Bỏ chọn</button
+          ><button id="pass" class="secondary">Bỏ lượt</button
+          ><button id="play" class="primary">Đánh</button>
+        </div>
+      </main>
+      <footer>
+        <span>HIẾU ĐẶNG · RUST / WASM</span><span><!-- app-version --></span>
+      </footer>
+    </div>
+    <dialog id="setup-dialog">
+      <form id="setup-form">
+        <div class="dialog-top">
+          <span class="eyebrow">BÀN BÀI CỦA BẠN</span
+          ><button type="button" class="close" aria-label="Đóng">×</button>
+        </div>
+        <h2 id="setup-title">Thử tài với máy</h2>
+        <label for="nickname">Tên của bạn</label
+        ><input id="nickname" maxlength="24" value="Bạn" required /><label
+          for="capacity"
+          >Số người trong bàn</label
+        ><select id="capacity">
+          <option value="2">2 người</option>
+          <option value="3">3 người</option>
+          <option value="4" selected>4 người</option>
+          <option value="5">5 người</option>
+        </select>
+        <div id="bot-settings">
+          <label for="difficulty">Độ khó của máy</label
+          ><select id="difficulty">
+            <option value="0">Dễ · Làm quen</option>
+            <option value="1" selected>Vừa · Giữ bộ</option>
+            <option value="2">Khó · Tính trước</option>
+          </select>
+        </div>
+        <fieldset>
+          <legend>Luật của bàn</legend>
+          <label class="setting"
+            ><span>Ăn trắng</span><input id="instant" type="checkbox" /></label
+          ><label class="setting"
+            ><span>Đền làng khi báo một</span
+            ><input id="obligation" type="checkbox" checked
+          /></label>
+        </fieldset>
+        <p id="setup-error" role="alert"></p>
+        <button class="primary" type="submit">Bắt đầu</button>
+      </form>
+    </dialog>
+    <dialog id="online-dialog">
+      <div class="dialog-top">
+        <span class="eyebrow">HẸN BẠN ONLINE</span
+        ><button class="close" aria-label="Đóng">×</button>
+      </div>
+      <h2>Cùng nhau một ván nhé?</h2>
+      <button id="create-room" class="primary">Tạo phòng mới</button>
+      <p class="divider">hoặc nhập mã bạn bè</p>
+      <form id="join-form">
+        <label for="join-name">Tên của bạn</label
+        ><input id="join-name" maxlength="24" value="Bạn" required /><label
+          for="join-code"
+          >Mã phòng</label
+        ><input
+          id="join-code"
+          minlength="6"
+          maxlength="6"
+          placeholder="VD: ABC234"
+          autocapitalize="characters"
+          required
+        /><button class="secondary" type="submit">Vào phòng</button>
+      </form>
+      <p id="online-error" role="alert"></p>
+    </dialog>
+    <dialog id="help-dialog">
+      <div class="dialog-top">
+        <span class="eyebrow">LUẬT SÂM LỐC</span
+        ><button class="close" aria-label="Đóng">×</button>
+      </div>
+      <h2>Mười lá, một người về.</h2>
+      <p>
+        2–5 người, mỗi người 10 lá. 3 → 4 → … → K → A → 2. Không phân biệt chất.
+      </p>
+      <p>
+        Rác, đôi, sám, tứ quý hoặc sảnh từ 3 lá. Chặn cùng loại, cùng số lá và
+        lớn hơn. Sảnh không chứa 2. Tứ quý chặt một lá 2 hoặc tứ quý nhỏ.
+      </p>
+      <p>
+        Bỏ lượt thì chờ vòng mới. Người đánh cuối dẫn vòng tiếp. Báo Sâm đầu
+        ván: hết bài mà không bị chặn, nhận 20 điểm từ mỗi đối thủ. Bị bắt Sâm:
+        trả tổng 20 × số đối thủ cho người bắt.
+      </p>
+      <p>
+        Thua: mỗi lá 1 điểm, thêm 5 mỗi lá 2, thêm 5 nếu chưa đánh lá nào. Chặt:
+        chuyển ngay 15 điểm. Về bằng lá 2: trả mỗi đối thủ 15 điểm.
+      </p>
+      <p>
+        Ăn trắng (nếu bật): tứ quý 2, 3 sám, 5 đôi, 10 lá cùng màu hoặc sảnh 10
+        lá. Nhiều người cùng có: ưu tiên thứ tự từ người dẫn.
+      </p>
+      <p>
+        Báo một tự động. Khi bật đền làng: đánh lẻ không phải lá lớn nhất để
+        người ngay sau còn một lá chặn và về ngay thì phải chịu toàn bộ điểm
+        thua.
+      </p>
+      <p>
+        Online mỗi lượt 20 giây. Hết giờ tự bỏ lượt; nếu dẫn vòng mới tự đánh lá
+        nhỏ nhất. Mất kết nối vẫn giữ ghế, bài và điểm; kết nối lại chơi tiếp.
+        Mọi người có quyền sẵn sàng như nhau.
+      </p>
+      <p id="help-rules"></p>
+    </dialog>
+    <dialog id="result-dialog">
+      <div class="dialog-top">
+        <span class="eyebrow">KẾT QUẢ VÁN BÀI</span
+        ><button class="close" aria-label="Đóng">×</button>
+      </div>
+      <h2 id="result-title"></h2>
+      <p id="result-detail"></p>
+      <div id="result-scores"></div>
+      <button id="result-new" class="primary">Ván tiếp theo</button
+      ><button id="result-board" class="secondary">Xem lại bàn bài</button>
+    </dialog>
+    <dialog id="about-dialog" aria-labelledby="about-title">
+      <form method="dialog">
+        <div class="dialog-top">
+          <span class="eyebrow">THÔNG TIN ỨNG DỤNG</span
+          ><button class="close" aria-label="Đóng">×</button>
+        </div>
+        <h2 id="about-title">Sâm Lốc</h2>
+        <dl class="app-details">
+          <div>
+            <dt>Phiên bản</dt>
+            <dd><!-- app-version --></dd>
+          </div>
+          <div>
+            <dt>Người tạo</dt>
+            <dd>Hiếu Đặng</dd>
+          </div>
+        </dl>
+        <p class="credit">
+          Nền PWA:
+          <a
+            href="https://github.com/datrhi/spider-solitaire"
+            target="_blank"
+            rel="noopener"
+            >Spider Solitaire</a
+          >. Engine luật và bot Rust/WASM do Hiếu Đặng phát triển.
+        </p>
+        <button id="help" type="button" class="secondary">Cách chơi</button>
+        <label class="setting" for="automatic-downloads"
+          ><span id="automatic-downloads-label">Tự động tải bản cập nhật</span
+          ><input
+            type="checkbox"
+            role="switch"
+            id="automatic-downloads"
+            aria-describedby="automatic-downloads-help"
+            checked
+        /></label>
+        <p id="automatic-downloads-help" class="note"></p>
+        <label class="setting" for="automatic-updates"
+          ><span id="automatic-updates-label">Tự động cập nhật</span
+          ><input
+            type="checkbox"
+            role="switch"
+            id="automatic-updates"
+            aria-describedby="automatic-updates-help"
+            checked
+        /></label>
+        <p id="automatic-updates-help" class="note"></p>
+        <p id="update-status" role="status" aria-live="polite"></p>
+        <progress
+          id="update-download"
+          aria-labelledby="update-status"
+          hidden
+        ></progress>
+        <p id="update-detail" hidden></p>
+        <p id="available-version" class="credit"></p>
+        <button type="button" id="download-update" class="primary" hidden>
+          Tải bản cập nhật</button
+        ><button type="button" id="about-update" class="primary" hidden>
+          Cập nhật ngay</button
+        ><button type="button" id="check-updates" class="secondary" disabled>
+          Kiểm tra cập nhật
+        </button>
+        <section id="ios-install" hidden>
+          <h3>Cài trên iPhone / iPad</h3>
+          <ol>
+            <li>Mở game bằng Safari.</li>
+            <li>Chọn Chia sẻ → Thêm vào Màn hình chính.</li>
+            <li>Bật “Mở dưới dạng ứng dụng web” nếu có, rồi chọn Thêm.</li>
+          </ol>
+        </section>
+      </form>
+    </dialog>
+    <dialog id="webclip-dialog" aria-labelledby="webclip-title">
+      <form method="dialog">
+        <div class="dialog-top">
+          <span class="eyebrow">CÀI TRÊN IPHONE / IPAD</span
+          ><button class="close" aria-label="Đóng">×</button>
+        </div>
+        <div class="webclip-app">
+          <img src="/icon-512.png" width="64" height="64" alt="" />
+          <div>
+            <h2 id="webclip-title">Sâm Lốc</h2>
+            <p>Thêm game vào Màn hình chính bằng Web Clip.</p>
+          </div>
+        </div>
+        <p id="webclip-safari-help" hidden>
+          Để tải profile, mở hướng dẫn này trong Safari. Nếu trang mở bằng trình
+          duyệt khác, hãy chép địa chỉ và dán vào Safari.
+        </p>
+        <a
+          id="webclip-open-safari"
+          class="primary profile-download"
+          href="/?install=webclip"
+          target="_blank"
+          rel="noopener"
+          hidden
+          >Mở trang tải bằng Safari ↗</a
+        >
+        <a
+          id="webclip-download"
+          class="primary profile-download"
+          href="/sam-loc.mobileconfig"
+          >Tải profile Web Clip</a
+        >
+        <p id="webclip-status" role="status" aria-live="polite">
+          Tải profile, rồi làm theo các bước bên dưới.
+        </p>
+        <section
+          id="webclip-guide"
+          aria-labelledby="webclip-guide-title"
+          tabindex="-1"
+        >
+          <h3 id="webclip-guide-title">Hoàn tất cài đặt</h3>
+          <ol class="webclip-steps">
+            <li>
+              <strong>Cho phép tải profile</strong>
+              <p>
+                Trong thông báo của Safari, chọn <b>Cho phép</b>, rồi
+                <b>Đóng</b> khi thấy “Đã tải về hồ sơ”.
+              </p>
+            </li>
+            <li>
+              <strong>Mở ứng dụng Cài đặt</strong>
+              <div class="webclip-settings-preview" aria-hidden="true">
+                <span>⚙ Cài đặt</span><span>Đã tải về hồ sơ <b>›</b></span>
+              </div>
+              <p>
+                Chọn <b>Đã tải về hồ sơ</b> (Profile Downloaded) bên dưới tài
+                khoản Apple.
+              </p>
+            </li>
+            <li>
+              <strong>Chọn Cài đặt ở góc trên bên phải</strong>
+              <p>
+                Kiểm tra tên <b>Sâm Lốc</b>, nhập mật mã iPhone nếu được hỏi,
+                rồi xác nhận <b>Cài đặt → Xong</b>.
+              </p>
+            </li>
+            <li>
+              <strong>Mở Sâm Lốc từ Màn hình chính</strong>
+              <p>Lần đầu mở cần có mạng để tải game cho chế độ offline.</p>
+            </li>
+          </ol>
+          <p class="webclip-note">
+            Cài trong vòng 8 phút sau khi tải. Không thấy hồ sơ? Vào
+            <b>Cài đặt → Cài đặt chung → VPN &amp; Quản lý thiết bị</b>, hoặc
+            tải lại profile.
+          </p>
+        </section>
+        <details class="webclip-details">
+          <summary>Thông tin profile và ứng dụng đã cài</summary>
+          <p>
+            Profile chỉ thêm biểu tượng game, không cài VPN, chứng chỉ hay quản
+            lý thiết bị. File chưa ký nên iOS có thể hiển thị “Chưa xác minh”.
+          </p>
+          <p>
+            Đã cài bản Web Clip cũ? Tải và cài lại profile này để cập nhật tên
+            và icon.
+          </p>
+          <p>
+            Có thể cài cả PWA và Web Clip, nhưng ván đang chơi, cài đặt và bản
+            cập nhật có thể riêng biệt. Cài Web Clip không tự chuyển ván từ PWA.
+          </p>
+          <p>
+            Gỡ tại Cài đặt → Cài đặt chung → VPN &amp; Quản lý thiết bị → Sâm
+            Lốc → Xóa cấu hình. Hãy hoàn tất ván trước khi gỡ.
+          </p>
+        </details>
+        <div class="dialog-actions">
+          <button class="secondary">Đã hiểu</button>
+        </div>
+      </form>
+    </dialog>
+    <div
+      id="update-feedback"
+      class="update-feedback"
+      popover="manual"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      hidden
+    >
+      <strong id="update-feedback-title"></strong>
+      <p id="update-feedback-detail"></p>
+      <progress
+        id="update-progress"
+        max="3"
+        value="1"
+        aria-labelledby="update-feedback-detail"
+      ></progress>
+    </div>
 
-<div id="toast" role="status" aria-live="polite" hidden></div><script type="module" src="/boot.js"></script></body></html>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <script type="module" src="/boot.js"></script>
+  </body>
+</html>
