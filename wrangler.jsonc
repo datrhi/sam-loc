@@ -7,10 +7,24 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": [
+      "/api/*"
+    ]
   },
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "SamLocRoom" }],
+    "bindings": [
+      {
+        "name": "ROOMS",
+        "class_name": "SamLocRoom"
+      }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SamLocRoom"] }],
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "SamLocRoom"
+      ]
+    }
+  ]
 }

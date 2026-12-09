@@ -1,6 +1,6 @@
 # Sâm Lốc
 
-Offline-first PWA for **2–5 players**, targeting **https://samloc.hieuintech.com**.
+Offline-first PWA for **2–5 players**, live at **https://samloc.hieuintech.com**.
 
 - Offline: play against 1–4 bots; Easy, Medium, Hard. Save/continue a hand. New launches open Home.
 - Online: private six-character rooms, invite links, no account. Creator and guests have equal gameplay rights.
@@ -44,7 +44,9 @@ Browser tests start an isolated local Wrangler server. `TEST_ORIGIN` targets an 
 
 ## Initial Cloudflare setup
 
-**Deployment is not configured yet.** This repository includes the Worker, Durable Object migration and custom-domain provisioning script. Account access is required to create the actual resources.
+Production runs on Cloudflare Worker **sam-loc**, with SQLite Durable Object **SamLocRoom** and the custom domain **samloc.hieuintech.com**. GitHub Actions secrets are configured with an Individual Workers Editor token restricted to **sam-loc**, expiring December 9, 2027.
+
+The steps below are for provisioning a fresh environment, not routine releases. When using a token with Workers Scripts Edit and Workers Routes Edit only, set `CLOUDFLARE_ZONE_ID` explicitly to avoid requiring zone discovery permission.
 
 In an authenticated local checkout with access to the Cloudflare account managing `hieuintech.com`:
 
@@ -57,7 +59,7 @@ npm run provision
 
 This creates Worker **sam-loc**, SQLite Durable Object **SamLocRoom**, migration `v1`, and custom domain **samloc.hieuintech.com**. It does not modify Spider Solitaire or Caro.
 
-Then add repository Actions secrets `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` restricted to deploying Worker **sam-loc**. Do not copy another app’s token. Subsequent pushes test once, build once and deploy that exact artifact/version while preserving the existing domain. CI fails visibly if deployment credentials are missing.
+For a fresh environment, add repository Actions secrets `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` restricted to deploying Worker **sam-loc**. Do not copy another app’s token. Subsequent pushes test once, build once and deploy that exact artifact/version while preserving the existing domain. CI fails visibly if deployment credentials are missing.
 
 ## Credits
 
