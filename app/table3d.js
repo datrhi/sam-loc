@@ -237,9 +237,10 @@ export async function createTable3D(container, { onToggle } = {}) {
     alpha: false,
     powerPreference: "high-performance",
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  let ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+  renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const canvas = renderer.domElement;
   canvas.className = "scene3d";
@@ -258,7 +259,7 @@ export async function createTable3D(container, { onToggle } = {}) {
   const lamp = new THREE.SpotLight(0xffe2b0, 90, 9, 0.9, 0.6, 1.6);
   lamp.position.set(0, 3.2, 0.6);
   lamp.castShadow = true;
-  lamp.shadow.mapSize.set(1024, 1024);
+  lamp.shadow.mapSize.set(512, 512);
   lamp.shadow.bias = -0.0004;
   scene.add(lamp, lamp.target);
 
@@ -742,9 +743,31 @@ export async function createTable3D(container, { onToggle } = {}) {
     h.arm.scale.set(1, len, 1);
     h.arm.quaternion.setFromUnitVectors(yAxis, v3.multiplyScalar(1 / len));
   }
+  // Tự giảm độ phân giải (rồi tắt bóng đổ) khi máy yếu, để thao tác vẫn mượt.
+  let acc = 0,
+    frames = 0;
+  function adapt(dtMs) {
+    if (dtMs > 250) return; // bỏ qua khung bị treo do chuyển tab
+    acc += dtMs;
+    if (++frames < 45) return;
+    const avg = acc / frames;
+    acc = frames = 0;
+    if (avg > 26) {
+      if (ratio > 0.8) {
+        ratio = Math.max(0.75, ratio - 0.35);
+        renderer.setPixelRatio(ratio);
+        resize();
+      } else if (renderer.shadowMap.enabled) {
+        renderer.shadowMap.enabled = false;
+        felt.material.needsUpdate = true;
+        for (const m of [...myCards.values(), ...boardCards, ...pile]) m.material.forEach?.((x) => (x.needsUpdate = true));
+      }
+    }
+  }
   function frame(t) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (t - last) / 1000);
+    adapt((t - last));
     last = t;
     for (let i = tweens.length - 1; i >= 0; i--) {
       const w = tweens[i],
@@ -810,6 +833,7 @@ export async function createTable3D(container, { onToggle } = {}) {
       state.styleAt = now();
     },
     // dùng cho kiểm thử
+    quality: () => ({ ratio, shadows: renderer.shadowMap.enabled }),
     debug: () => ({ boardCards: boardCards.length, pile: pile.length, cards: myCards.size, opp: opp.length }),
     dispose() {
       stop();
