@@ -113,12 +113,21 @@
             aria-pressed="false"
           >
             3D</button
+          ><button
+            id="toggle-fps"
+            class="icon-button toggle-fps"
+            aria-label="Hiện FPS"
+            aria-pressed="false"
+            hidden
+          >
+            FPS</button
           ><button id="game-rules" class="icon-button" aria-label="Luật chơi">
             ?
           </button>
         </div>
         <div id="table" class="table">
           <div id="opponents"></div>
+          <pre id="fps-readout" role="status" hidden></pre>
           <section id="center">
             <span id="room-label"></span>
             <div id="board" aria-label="Bài trên bàn"></div>

@@ -764,8 +764,32 @@ export async function createTable3D(container, { onToggle } = {}) {
       }
     }
   }
+  // Bộ đếm FPS (cửa sổ 1 giây) cho nút "FPS" trên giao diện.
+  let statsFn = null,
+    sFrames = 0,
+    sStart = 0,
+    sWorst = 0;
+  function stats(t, dtMs) {
+    if (!statsFn || dtMs > 250) return;
+    sStart ||= t;
+    sFrames++;
+    sWorst = Math.max(sWorst, dtMs);
+    if (t - sStart >= 1000) {
+      statsFn({
+        fps: Math.round((sFrames * 1000) / (t - sStart)),
+        worst: Math.round(sWorst),
+        ratio: Math.round(ratio * 100) / 100,
+        shadows: renderer.shadowMap.enabled,
+        calls: renderer.info.render.calls,
+        tris: renderer.info.render.triangles,
+      });
+      sFrames = sWorst = 0;
+      sStart = t;
+    }
+  }
   function frame(t) {
     raf = requestAnimationFrame(frame);
+    stats(t, t - last);
     const dt = Math.min(0.05, (t - last) / 1000);
     adapt((t - last));
     last = t;
@@ -833,6 +857,10 @@ export async function createTable3D(container, { onToggle } = {}) {
       state.styleAt = now();
     },
     // dùng cho kiểm thử
+    onStats(fn) {
+      statsFn = fn;
+      sFrames = sWorst = sStart = 0;
+    },
     quality: () => ({ ratio, shadows: renderer.shadowMap.enabled }),
     debug: () => ({ boardCards: boardCards.length, pile: pile.length, cards: myCards.size, opp: opp.length }),
     dispose() {

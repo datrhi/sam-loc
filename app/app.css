@@ -960,3 +960,32 @@ progress {
     align-self: center;
   }
 }
+
+#fps-readout {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 3;
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #000a;
+  color: #9dffb0;
+  font: 11px/1.35 ui-monospace, Menlo, monospace;
+  pointer-events: none;
+  white-space: pre;
+}
+.toggle-fps {
+  margin-left: 0 !important;
+  font-size: 9px;
+  letter-spacing: -0.3px;
+  padding: 0;
+  font-weight: 700;
+}
+.toggle-fps[aria-pressed="true"] {
+  background: #9dffb0;
+  color: #10241d;
+}
+.table-heading .toggle-fps[hidden] {
+  display: none;
+}

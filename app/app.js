@@ -25,9 +25,11 @@ let game = null,
   scene3d = null,
   loading3d = false,
   want3d = false,
+  showFps = false,
   lastTurn = null;
 try {
   want3d = localStorage.getItem("sam-loc-3d") === "1";
+  showFps = localStorage.getItem("sam-loc-fps") === "1";
 } catch {}
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 let saved = null;
@@ -150,11 +152,30 @@ async function set3d(on) {
   $("table-screen").classList.toggle("view3d", active);
   $("toggle-3d").setAttribute("aria-pressed", active);
   $("smash").hidden = !active;
+  $("toggle-fps").hidden = !active;
+  if (!active) setFps(false);
+  else if (showFps) setFps(true);
   active ? scene3d.start() : scene3d?.stop();
   if (active) {
     scene3d.resize();
     sync3d();
   }
+}
+function setFps(on) {
+  showFps = on;
+  try {
+    localStorage.setItem("sam-loc-fps", on ? "1" : "0");
+  } catch {}
+  $("toggle-fps").setAttribute("aria-pressed", on);
+  $("fps-readout").hidden = !on;
+  scene3d?.onStats(
+    on
+      ? (s) => {
+          $("fps-readout").textContent =
+            `${s.fps} FPS · tệ nhất ${s.worst}ms\nảnh ×${s.ratio} · bóng ${s.shadows ? "bật" : "tắt"}\n${s.calls} draw · ${(s.tris / 1000).toFixed(1)}k tam giác`;
+        }
+      : null,
+  );
 }
 function sync3d(cs) {
   if (!scene3d || !want3d || !game) return;
@@ -533,6 +554,7 @@ $("smash").onclick = () => {
   scene3d?.setStyle("smash");
   act("play", [...selected], false, "smash");
 };
+$("toggle-fps").onclick = () => setFps(!showFps);
 $("toggle-3d").onclick = () => set3d(!$("table-screen").classList.contains("view3d"));
 $("pass").onclick = () => act("pass");
 $("clear").onclick = () => {
