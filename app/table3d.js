@@ -1,0 +1,873 @@
+// Góc nhìn thứ nhất 3D cho bàn Sâm Lốc: tay, bài, bàn và các kiểu đánh.
+// Chỉ là lớp hiển thị. Luật, lượt và điểm số vẫn do engine/server quyết định.
+import * as THREE from "./vendor/three.module.min.js";
+import { GLTFLoader } from "./vendor/GLTFLoader.js";
+import * as SkeletonUtils from "./vendor/SkeletonUtils.js";
+
+const CW = 0.34,
+  CH = 0.48,
+  SKIN = 0xe3b08f,
+  clamp = (v, a, b) => Math.min(b, Math.max(a, v)),
+  ease = (t) => 1 - Math.pow(1 - t, 3),
+  rank = (c) => {
+    const n = Math.floor(c / 4) + 3;
+    return n === 15 ? "2" : { 11: "J", 12: "Q", 13: "K", 14: "A" }[n] || String(n);
+  };
+
+export function webglAvailable() {
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+function faceCanvas(c) {
+  const suit = c % 4,
+    s = ["♣", "♠", "♥", "♦"][suit],
+    r = rank(c),
+    cv = document.createElement("canvas");
+  cv.width = 256;
+  cv.height = 362;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#fffaf1";
+  g.fillRect(0, 0, 256, 362);
+  g.strokeStyle = "#d9ccb4";
+  g.lineWidth = 6;
+  g.strokeRect(3, 3, 250, 356);
+  g.fillStyle = suit >= 2 ? "#b3261e" : "#173b33";
+  g.textAlign = "center";
+  g.font = "700 62px Georgia, serif";
+  g.fillText(r, 44, 74);
+  g.font = "48px Georgia, serif";
+  g.fillText(s, 44, 126);
+  g.save();
+  g.translate(256, 362);
+  g.rotate(Math.PI);
+  g.font = "700 62px Georgia, serif";
+  g.fillText(r, 44, 74);
+  g.font = "48px Georgia, serif";
+  g.fillText(s, 44, 126);
+  g.restore();
+  g.font = "120px Georgia, serif";
+  g.fillText(s, 128, 220);
+  return cv;
+}
+
+function backCanvas() {
+  const cv = document.createElement("canvas");
+  cv.width = 256;
+  cv.height = 362;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#fffaf1";
+  g.fillRect(0, 0, 256, 362);
+  g.fillStyle = "#7d1f2e";
+  g.fillRect(14, 14, 228, 334);
+  g.strokeStyle = "#e6cb8b";
+  g.lineWidth = 4;
+  g.strokeRect(26, 26, 204, 310);
+  g.fillStyle = "#e6cb8b55";
+  for (let y = 44; y < 330; y += 28)
+    for (let x = 44 + ((y / 28) % 2) * 14; x < 220; x += 28) {
+      g.beginPath();
+      g.moveTo(x, y - 9);
+      g.lineTo(x + 9, y);
+      g.lineTo(x, y + 9);
+      g.lineTo(x - 9, y);
+      g.fill();
+    }
+  return cv;
+}
+
+// Bàn tay procedural, dùng khi chưa tải được assets/hand.glb.
+function proceduralRig(skin) {
+  const group = new THREE.Group(),
+    joints = [];
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.03, 0.1), skin);
+  palm.castShadow = true;
+  group.add(palm);
+  const seg = (parent, len, r, z0) => {
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 3, 8), skin);
+    m.rotation.x = Math.PI / 2;
+    m.position.z = z0 - len / 2;
+    m.castShadow = true;
+    parent.add(m);
+  };
+  for (const [x, len] of [
+    [0.036, 0.046],
+    [0.012, 0.054],
+    [-0.012, 0.05],
+    [-0.036, 0.04],
+  ]) {
+    const a = new THREE.Group(),
+      b = new THREE.Group(),
+      c = new THREE.Group();
+    a.position.set(x, 0, -0.05);
+    seg(a, len, 0.0105, 0);
+    b.position.z = -len - 0.01;
+    seg(b, len * 0.8, 0.0095, 0);
+    c.position.z = -len * 0.8 - 0.008;
+    seg(c, len * 0.6, 0.0085, 0);
+    a.add(b);
+    b.add(c);
+    group.add(a);
+    joints.push([a, b, c]);
+  }
+  const t1 = new THREE.Group(),
+    t2 = new THREE.Group();
+  t1.position.set(0.05, 0, -0.01);
+  t1.rotation.y = 0.7;
+  seg(t1, 0.04, 0.012, 0);
+  t2.position.z = -0.05;
+  seg(t2, 0.035, 0.0105, 0);
+  t1.add(t2);
+  group.add(t1);
+  const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.033, 0.07, 12), skin);
+  wrist.rotation.x = Math.PI / 2;
+  wrist.position.z = 0.075;
+  group.add(wrist);
+  return { group, joints, thumb: [t1, t2] };
+}
+
+// Bàn tay từ GLB có khung xương đặt tên: {index,middle,ring,pinky}_{1,2,3}, thumb_{1,2}.
+function glbRig(proto) {
+  const group = SkeletonUtils.clone(proto.scene),
+    bone = (n) => group.getObjectByName(n);
+  group.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.frustumCulled = false;
+    }
+  });
+  return {
+    group,
+    joints: ["index", "middle", "ring", "pinky"].map((f) => [1, 2, 3].map((i) => bone(`${f}_${i}`))),
+    thumb: [bone("thumb_1"), bone("thumb_2")],
+  };
+}
+
+function makeHand(sleeve, proto) {
+  const root = new THREE.Group(),
+    skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.7 }),
+    cloth = new THREE.MeshStandardMaterial({ color: sleeve, roughness: 0.9 });
+  let rig;
+  try {
+    rig = proto ? glbRig(proto) : proceduralRig(skin);
+    if (rig.joints.flat().concat(rig.thumb).some((j) => !j)) throw Error("bones");
+  } catch {
+    rig = proceduralRig(skin);
+  }
+  const { joints, thumb } = rig;
+  root.add(rig.group);
+  // Cánh tay nối cổ tay với "vai" ngoài khung hình, nên luôn đi ra từ mép bàn.
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.028, 1, 14), cloth);
+  arm.castShadow = true;
+  root.scale.setScalar(1.5);
+  const hand = {
+    root,
+    arm,
+    shoulder: new THREE.Vector3(0, -0.5, 3.4),
+    curl: 0,
+    set(curl) {
+      this.curl = curl;
+      for (const [a, b, c] of joints) {
+        a.rotation.x = -curl;
+        b.rotation.x = -curl * 1.25;
+        c.rotation.x = -curl * 0.9;
+      }
+      thumb[0].rotation.x = -curl * 0.5;
+      thumb[1].rotation.x = -curl * 0.7;
+    },
+    pos: new THREE.Vector3(),
+    rot: new THREE.Euler(),
+    tPos: new THREE.Vector3(),
+    tRot: new THREE.Euler(),
+    tCurl: 0.2,
+    until: 0,
+  };
+  hand.set(0.2);
+  return hand;
+}
+
+function labelSprite() {
+  const cv = document.createElement("canvas");
+  cv.width = 384;
+  cv.height = 112;
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
+  );
+  sp.scale.set(0.62, 0.18, 1);
+  sp.renderOrder = 10;
+  sp.userData = { cv, tex, key: "" };
+  return sp;
+}
+
+function drawLabel(sp, name, status, active, off) {
+  const key = `${name}|${status}|${active}|${off}`;
+  if (sp.userData.key === key) return;
+  sp.userData.key = key;
+  const { cv, tex } = sp.userData,
+    g = cv.getContext("2d");
+  g.clearRect(0, 0, 384, 112);
+  g.fillStyle = active ? "#e6cb8bee" : "#10241dcc";
+  g.beginPath();
+  g.roundRect(4, 4, 376, 104, 28);
+  g.fill();
+  g.textAlign = "center";
+  g.fillStyle = active ? "#10241d" : off ? "#ffc38e" : "#f3ead2";
+  g.font = "700 40px system-ui, sans-serif";
+  g.fillText(name.length > 12 ? name.slice(0, 11) + "…" : name, 192, 50);
+  g.font = "30px system-ui, sans-serif";
+  g.fillText(status.length > 22 ? status.slice(0, 21) + "…" : status, 192, 90);
+  tex.needsUpdate = true;
+}
+
+export async function createTable3D(container, { onToggle } = {}) {
+  let proto = null;
+  try {
+    proto = await new GLTFLoader().loadAsync(new URL("./assets/hand.glb", import.meta.url).href);
+  } catch (e) {
+    console.warn("hand.glb unavailable, using procedural hands", e);
+  }
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: false,
+    powerPreference: "high-performance",
+  });
+  let ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+  renderer.setPixelRatio(ratio);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const canvas = renderer.domElement;
+  canvas.className = "scene3d";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", "Bàn bài 3D");
+  container.prepend(canvas);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0c1a15);
+  scene.fog = new THREE.Fog(0x0c1a15, 4, 9);
+  let sideX = 1.75,
+    narrow = false;
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 20),
+    camHome = new THREE.Vector3(0, 1.32, 2.05),
+    camLook = new THREE.Vector3(0, 0.02, -0.15);
+  scene.add(new THREE.HemisphereLight(0xfff2dc, 0x1a2b24, 0.95));
+  const lamp = new THREE.SpotLight(0xffe2b0, 90, 9, 0.9, 0.6, 1.6);
+  lamp.position.set(0, 3.2, 0.6);
+  lamp.castShadow = true;
+  lamp.shadow.mapSize.set(512, 512);
+  lamp.shadow.bias = -0.0004;
+  scene.add(lamp, lamp.target);
+
+  // Bàn: nỉ xanh, viền gỗ.
+  const felt = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.3, 2.3, 0.1, 64),
+    new THREE.MeshStandardMaterial({ color: 0x1f5c47, roughness: 0.95 }),
+  );
+  felt.scale.set(1, 1, 0.78);
+  felt.position.y = -0.05;
+  felt.receiveShadow = true;
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(2.3, 0.1, 14, 80),
+    new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.55 }),
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.scale.set(1, 0.78, 1);
+  rim.position.y = 0.0;
+  scene.add(felt, rim);
+
+  const cardGeo = new THREE.BoxGeometry(CW, CH, 0.004),
+    sideMat = new THREE.MeshStandardMaterial({ color: 0xe9e0cc }),
+    backTex = new THREE.CanvasTexture(backCanvas());
+  backTex.colorSpace = THREE.SRGBColorSpace;
+  backTex.anisotropy = 4;
+  const backMat = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.6 }),
+    faceMats = new Map(),
+    faceMat = (c) => {
+      let m = faceMats.get(c);
+      if (!m) {
+        const t = new THREE.CanvasTexture(faceCanvas(c));
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 4;
+        m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 });
+        faceMats.set(c, m);
+      }
+      return m;
+    },
+    makeCard = (c) => {
+      const m = new THREE.Mesh(cardGeo, [
+        sideMat,
+        sideMat,
+        sideMat,
+        sideMat,
+        c === null ? backMat : faceMat(c),
+        backMat,
+      ]);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.userData.card = c;
+      return m;
+    };
+
+  // Người chơi.
+  const mine = new THREE.Group(),
+    myCards = new Map(),
+    left = makeHand(0x2d4a7a, proto),
+    right = makeHand(0x2d4a7a, proto);
+  left.root.scale.set(-1.5, 1.5, 1.5);
+  scene.add(mine, left.root, right.root, left.arm, right.arm);
+  left.shoulder.set(-0.8, -0.6, 3.4);
+  right.shoulder.set(0.8, -0.6, 3.4);
+  right.pos.set(0.85, 0.5, 1.5);
+  left.pos.set(-0.2, 0.42, 1.55);
+  [left, right].forEach((h) => {
+    h.tPos.copy(h.pos);
+    h.root.position.copy(h.pos);
+  });
+
+  const opp = []; // {group, hand, label, cards[], slot}
+  const pile = [],
+    boardCards = [],
+    tweens = [],
+    shake = { until: 0, amp: 0 },
+    state = {
+      cards: [],
+      selected: new Set(),
+      board: null,
+      revision: -1,
+      style: null,
+      styleAt: 0,
+      raycast: [],
+    };
+
+  const tween = (dur, fn, delay = 0) =>
+    tweens.push({ t0: performance.now() + delay, dur, fn });
+
+  // Âm thanh tổng hợp, chỉ tạo sau thao tác của người dùng.
+  let ac = null;
+  function sound(kind) {
+    try {
+      ac ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === "suspended") ac.resume();
+      const smash = kind === "smash",
+        len = smash ? 0.18 : 0.12,
+        buf = ac.createBuffer(1, Math.floor(ac.sampleRate * len), ac.sampleRate),
+        d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++)
+        d[i] =
+          (Math.random() * 2 - 1) *
+          Math.pow(1 - i / d.length, smash ? 3 : 2) *
+          (smash ? 0.9 : 0.35);
+      const src = ac.createBufferSource(),
+        f = ac.createBiquadFilter();
+      f.type = smash ? "lowpass" : "highpass";
+      f.frequency.value = smash ? 700 : 2200;
+      src.buffer = buf;
+      src.connect(f).connect(ac.destination);
+      src.start();
+    } catch {}
+  }
+
+  function layoutMine(now) {
+    const n = state.cards.length,
+      spread = Math.min(0.11 * (n - 1), 0.62) || 0,
+      R = 1.0;
+    state.raycast = [];
+    const keep = new Set(state.cards);
+    for (const [c, m] of myCards)
+      if (!keep.has(c)) {
+        mine.remove(m);
+        myCards.delete(c);
+      }
+    state.cards.forEach((c, i) => {
+      let m = myCards.get(c);
+      if (!m) {
+        m = makeCard(c);
+        m.userData.mine = true;
+        mine.add(m);
+        myCards.set(c, m);
+        m.position.set(0, -0.3, 0.2);
+      }
+      const th = n > 1 ? -spread + (2 * spread * i) / (n - 1) : 0,
+        sel = state.selected.has(c),
+        lift = sel ? 0.16 : 0;
+      m.userData.target = {
+        x: Math.sin(th) * R + Math.sin(th) * lift,
+        y: Math.cos(th) * R - R + lift * Math.cos(th),
+        z: i * 0.004 + (sel ? 0.1 : 0),
+        rz: -th,
+      };
+      state.raycast.push(m);
+    });
+  }
+
+  function placeRightHand() {
+    const sel = state.cards.filter((c) => state.selected.has(c));
+    if (now() < right.until) return;
+    if (!sel.length) {
+      right.tPos.set(narrow ? 0.42 : 0.9, 0.3, 1.45);
+      right.tRot.set(-0.35, -0.25, 0);
+      right.tCurl = 0.25;
+      return;
+    }
+    // Tay phải kẹp cụm lá được chọn từ mép trên.
+    const v = new THREE.Vector3();
+    for (const c of sel) {
+      const m = myCards.get(c);
+      if (m) v.add(mine.localToWorld(m.position.clone()));
+    }
+    v.multiplyScalar(1 / sel.length);
+    const top = v.clone().add(new THREE.Vector3(0.0, CH * 0.5 + 0.01, 0.07));
+    right.tPos.copy(top);
+    right.tRot.set(-1.15, 0.0, 0);
+    right.tCurl = 0.75;
+  }
+  const now = () => performance.now();
+
+  function buildOpponents(list) {
+    // vị trí: trái, trên, phải (xoay quanh bàn, người kế tiếp ngồi bên trái)
+    const n = list.length,
+      slots =
+        n === 1
+          ? [[0, -1.5, 0]]
+          : n === 2
+            ? [
+                [-sideX, -0.2, Math.PI / 2],
+                [sideX, -0.2, -Math.PI / 2],
+              ]
+            : n === 3
+              ? [
+                  [-sideX, -0.1, Math.PI / 2],
+                  [0, -1.4, 0],
+                  [sideX, -0.1, -Math.PI / 2],
+                ]
+              : [
+                  [-sideX, 0.1, Math.PI / 2],
+                  [-0.5, -1.4, 0],
+                  [0.5, -1.4, 0],
+                  [sideX, 0.1, -Math.PI / 2],
+                ];
+    for (const o of opp) {
+      scene.remove(o.group, o.hand.root, o.hand.arm);
+    }
+    opp.length = 0;
+    const sleeves = [0x7a4a2d, 0x4a2d7a, 0x2d7a5a, 0x7a2d4a];
+    slots.forEach(([x, z, ry], i) => {
+      const group = new THREE.Group(),
+        hand = makeHand(sleeves[i % 4], proto),
+        label = labelSprite();
+      group.position.set(x, 0, z);
+      group.rotation.y = ry;
+      label.position.set(0, 0.95, 0);
+      group.add(label);
+      hand.root.rotation.order = "YXZ";
+      scene.add(group, hand.root, hand.arm);
+      hand.shoulder.set(0, -0.2, -1.4);
+      group.localToWorld(hand.shoulder);
+      const base = new THREE.Vector3(0, 0.34, -0.12);
+      group.localToWorld(base);
+      hand.pos.copy(base);
+      hand.tPos.copy(base);
+      hand.root.position.copy(base);
+      const o = { group, hand, label, cards: [], ry, base, slotIndex: i };
+      opp.push(o);
+    });
+  }
+
+  function layoutOpp(o, count) {
+    const n = Math.min(count, 12);
+    while (o.cards.length > n) o.group.remove(o.cards.pop());
+    while (o.cards.length < n) {
+      const m = makeCard(null);
+      m.scale.setScalar(0.62);
+      o.group.add(m);
+      o.cards.push(m);
+    }
+    const spread = Math.min(0.09 * (n - 1), 0.55) || 0;
+    o.cards.forEach((m, i) => {
+      const th = n > 1 ? -spread + (2 * spread * i) / (n - 1) : 0;
+      m.position.set(Math.sin(th) * 0.55, 0.38 + Math.cos(th) * 0.5 - 0.5, 0.0 - i * 0.002);
+      m.rotation.set(-0.35, Math.PI, th * -1, "YXZ");
+      m.rotation.z = th;
+    });
+  }
+
+  function slotFor(i, total) {
+    const spacing = Math.min(0.18, 0.9 / Math.max(1, total)),
+      x = (i - (total - 1) / 2) * spacing;
+    return { x, z: 0.05 + ((i * 7) % 5) * 0.004, r: (((i * 13) % 7) - 3) * 0.015 };
+  }
+
+  function shiftToPile() {
+    for (const m of boardCards.splice(0)) {
+      const t = pile.length;
+      const px = -1.35 + ((t * 0.37) % 0.5),
+        pz = 0.6 + ((t * 0.53) % 0.7) - 0.35,
+        pr = ((t * 1.7) % 6.28) - 3.14,
+        from = m.position.clone(),
+        fr = m.rotation.z;
+      tween(260, (p) => {
+        const e = ease(p);
+        m.position.set(
+          from.x + (px - from.x) * e,
+          0.006 + (t % 8) * 0.0008,
+          from.z + (pz - from.z) * e,
+        );
+        m.rotation.z = fr + (pr - fr) * e;
+      });
+      pile.push(m);
+    }
+    while (pile.length > 28) scene.remove(pile.shift());
+  }
+
+  function throwCards(cards, style, moverHand, from) {
+    shiftToPile();
+    const total = cards.length,
+      smash = style === "smash",
+      list = [];
+    cards.forEach((c, i) => {
+      const m = makeCard(c);
+      m.userData.card = c;
+      const to = slotFor(i, total);
+      m.rotation.order = "XYZ";
+      m.position.copy(from);
+      m.rotation.x = -Math.PI / 2 + 0.7;
+      scene.add(m);
+      boardCards.push(m);
+      list.push(m);
+      const start = from.clone(),
+        dur = smash ? 170 : 420,
+        delay = i * (smash ? 8 : 35);
+      let sounded = false;
+      m.visible = false;
+      tween(
+        dur,
+        (p) => {
+          m.visible = true;
+          const e = smash ? p * p : ease(p),
+            arc = smash ? 0 : Math.sin(p * Math.PI) * 0.18;
+          m.position.set(
+            start.x + (to.x - start.x) * e,
+            smash
+              ? 0.006 + (start.y - 0.006) * (1 - e) +
+                (p > 0.999 ? 0 : 0)
+              : 0.006 + (start.y - 0.006) * (1 - e) + arc,
+            start.z + (to.z - start.z) * e,
+          );
+          m.rotation.x = -Math.PI / 2 + (smash ? 0.5 : 0.7) * (1 - e);
+          m.rotation.z = to.r * e;
+          if (p >= 1 && !sounded && i === 0) {
+            sounded = true;
+            sound(smash ? "smash" : "slide");
+            if (smash) {
+              shake.until = now() + 260;
+              shake.amp = 0.03;
+              try {
+                navigator.vibrate?.(30);
+              } catch {}
+              // nảy nhẹ khi chạm bàn
+              list.forEach((c2, j) =>
+                tween(200, (q) => {
+                  c2.position.y = 0.006 + Math.sin(q * Math.PI) * 0.05 * (1 - q);
+                  c2.rotation.z = slotFor(j, total).r + Math.sin(q * 10) * 0.02 * (1 - q);
+                }),
+              );
+            }
+          }
+        },
+        delay,
+      );
+    });
+    if (moverHand) {
+      const h = moverHand,
+        out = from.clone().lerp(new THREE.Vector3(0, 0.12, 0.05), smash ? 1 : 0.85);
+      h.until = now() + (smash ? 380 : 620);
+      h.tPos.copy(out);
+      h.tCurl = smash ? 0.15 : 0.5;
+      h.tRot.set(smash ? -1.1 : -0.35, h.tRot.y, 0);
+      setTimeout(() => (h.until = 0), smash ? 280 : 480);
+    }
+  }
+
+  function setBoardInstant(cards) {
+    for (const m of boardCards.splice(0)) scene.remove(m);
+    cards.forEach((c, i) => {
+      const m = makeCard(c),
+        s = slotFor(i, cards.length);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = s.r;
+      m.position.set(s.x, 0.006, s.z);
+      scene.add(m);
+      boardCards.push(m);
+    });
+  }
+
+  const key = (a) => (a ? a.join(",") : "");
+
+  function update(s) {
+    // s: {meSeat, mover, cards, selected, board, revision, opponents:[{seat,name,count,status,active,off}]}
+    state.lastArgs = s;
+    state.cards = s.cards;
+    state.selected = s.selected;
+    const slots = key(s.opponents.map((o) => o.seat));
+    if (state.slots !== slots) {
+      state.slots = slots;
+      buildOpponents(s.opponents);
+    }
+    s.opponents.forEach((o, i) => {
+      const slot = opp[i];
+      layoutOpp(slot, o.count);
+      drawLabel(slot.label, o.name, o.status, o.active, o.off);
+    });
+    layoutMine();
+    if (s.revision < state.revision) {
+      // ván mới
+      for (const m of [...boardCards, ...pile]) scene.remove(m);
+      boardCards.length = 0;
+      pile.length = 0;
+      state.board = null;
+    }
+    const nb = key(s.board);
+    if (state.board === null) setBoardInstant(s.board);
+    else if (nb !== state.board) {
+      if (!s.board.length) shiftToPile();
+      else if (s.mover !== undefined && s.mover !== null) {
+        const isMe = s.mover === s.meSeat,
+          idx = s.opponents.findIndex((o) => o.seat === s.mover),
+          o = idx >= 0 ? opp[idx] : null,
+          lp = s.lastPlay,
+          style =
+            lp && lp.revision === s.revision && lp.seat === s.mover
+              ? lp.style
+              : isMe
+                ? now() - state.styleAt < 6000
+                  ? state.style || "normal"
+                  : "normal"
+                : s.board.length >= 4
+                  ? "smash"
+                  : "normal",
+          from = isMe
+            ? right.pos.clone().add(new THREE.Vector3(0, 0, -0.05))
+            : o
+              ? o.hand.pos.clone()
+              : new THREE.Vector3(0, 0.4, -1.2);
+        if (isMe) state.style = null;
+        throwCards(s.board, style, isMe ? right : o?.hand, from);
+      } else setBoardInstant(s.board);
+    }
+    state.board = nb;
+    state.revision = s.revision;
+  }
+
+  // Chọn bài bằng chạm hoặc vuốt qua nhiều lá.
+  const ray = new THREE.Raycaster(),
+    ndc = new THREE.Vector2();
+  let dragging = false,
+    visited = new Set();
+  function hit(e) {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const h = ray.intersectObjects(state.raycast, false)[0];
+    return h?.object.userData.card ?? null;
+  }
+  canvas.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    visited = new Set();
+    canvas.setPointerCapture?.(e.pointerId);
+    const c = hit(e);
+    if (c !== null) {
+      visited.add(c);
+      onToggle?.(c);
+    }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const c = hit(e);
+    if (c !== null && !visited.has(c)) {
+      visited.add(c);
+      onToggle?.(c);
+    }
+  });
+  const up = () => (dragging = false);
+  canvas.addEventListener("pointerup", up);
+  canvas.addEventListener("pointercancel", up);
+
+  function resize() {
+    const w = Math.max(1, container.clientWidth),
+      h = Math.max(1, container.clientHeight);
+    renderer.setSize(w, h, false);
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
+    camera.aspect = w / h;
+    camera.fov = camera.aspect < 0.9 ? 72 : camera.aspect < 1.4 ? 62 : 52;
+    narrow = camera.aspect < 0.9;
+    camHome.set(0, narrow ? 1.7 : 1.4, narrow ? 2.6 : 2.2);
+    sideX = narrow ? 1.12 : camera.aspect < 1.4 ? 1.5 : 1.85;
+    if (state.slots) {
+      state.slots = null;
+      if (state.lastArgs) update(state.lastArgs);
+    }
+    camera.updateProjectionMatrix();
+  }
+  const ro = new ResizeObserver(resize);
+  ro.observe(container);
+  resize();
+
+  let raf = 0,
+    last = performance.now(),
+    running = false;
+  const v1 = new THREE.Vector3(),
+    v2 = new THREE.Vector3(),
+    v3 = new THREE.Vector3(),
+    yAxis = new THREE.Vector3(0, 1, 0);
+  function stepHand(h, dt) {
+    const k = 1 - Math.exp(-dt * 12);
+    h.pos.lerp(h.tPos, k);
+    h.rot.x += (h.tRot.x - h.rot.x) * k;
+    h.rot.y += (h.tRot.y - h.rot.y) * k;
+    h.rot.z += (h.tRot.z - h.rot.z) * k;
+    h.set(h.curl + (h.tCurl - h.curl) * k);
+    h.root.position.copy(h.pos);
+    h.root.rotation.set(h.rot.x, h.rot.y, h.rot.z, "YXZ");
+    h.root.updateMatrixWorld();
+    v2.set(0, 0, 0.08);
+    h.root.localToWorld(v2);
+    v3.copy(h.shoulder).sub(v2);
+    const len = v3.length() || 1;
+    h.arm.position.copy(v2).addScaledVector(v3, 0.5);
+    h.arm.scale.set(1, len, 1);
+    h.arm.quaternion.setFromUnitVectors(yAxis, v3.multiplyScalar(1 / len));
+  }
+  // Tự giảm độ phân giải (rồi tắt bóng đổ) khi máy yếu, để thao tác vẫn mượt.
+  let acc = 0,
+    frames = 0;
+  function adapt(dtMs) {
+    if (dtMs > 250) return; // bỏ qua khung bị treo do chuyển tab
+    acc += dtMs;
+    if (++frames < 45) return;
+    const avg = acc / frames;
+    acc = frames = 0;
+    if (avg > 26) {
+      if (ratio > 0.8) {
+        ratio = Math.max(0.75, ratio - 0.35);
+        renderer.setPixelRatio(ratio);
+        resize();
+      } else if (renderer.shadowMap.enabled) {
+        renderer.shadowMap.enabled = false;
+        felt.material.needsUpdate = true;
+        for (const m of [...myCards.values(), ...boardCards, ...pile]) m.material.forEach?.((x) => (x.needsUpdate = true));
+      }
+    }
+  }
+  // Bộ đếm FPS (cửa sổ 1 giây) cho nút "FPS" trên giao diện.
+  let statsFn = null,
+    sFrames = 0,
+    sStart = 0,
+    sWorst = 0;
+  function stats(t, dtMs) {
+    if (!statsFn || dtMs > 250) return;
+    sStart ||= t;
+    sFrames++;
+    sWorst = Math.max(sWorst, dtMs);
+    if (t - sStart >= 1000) {
+      statsFn({
+        fps: Math.round((sFrames * 1000) / (t - sStart)),
+        worst: Math.round(sWorst),
+        ratio: Math.round(ratio * 100) / 100,
+        shadows: renderer.shadowMap.enabled,
+        calls: renderer.info.render.calls,
+        tris: renderer.info.render.triangles,
+      });
+      sFrames = sWorst = 0;
+      sStart = t;
+    }
+  }
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    stats(t, t - last);
+    const dt = Math.min(0.05, (t - last) / 1000);
+    adapt((t - last));
+    last = t;
+    for (let i = tweens.length - 1; i >= 0; i--) {
+      const w = tweens[i],
+        p = (t - w.t0) / w.dur;
+      if (p < 0) continue;
+      w.fn(clamp(p, 0, 1));
+      if (p >= 1) tweens.splice(i, 1);
+    }
+    // bài trên tay trái
+    mine.position.set(0, narrow ? 0.62 : 0.66, 1.4);
+    mine.rotation.x = -0.55;
+    mine.scale.setScalar(narrow ? 0.62 : 0.78);
+    const kk = 1 - Math.exp(-dt * 14);
+    for (const m of myCards.values()) {
+      const g = m.userData.target;
+      if (!g) continue;
+      m.position.x += (g.x - m.position.x) * kk;
+      m.position.y += (g.y - m.position.y) * kk;
+      m.position.z += (g.z - m.position.z) * kk;
+      m.rotation.z += (g.rz - m.rotation.z) * kk;
+    }
+    // tay trái giữ gốc quạt bài
+    left.tPos.set(-0.1, 0.3, 1.55);
+    left.tRot.set(-0.9, -0.1, 0);
+    left.tCurl = 0.8;
+    placeRightHand();
+    stepHand(left, dt);
+    stepHand(right, dt);
+    for (const o of opp) {
+      if (now() > o.hand.until) {
+        o.hand.tPos.copy(o.base);
+        o.hand.tRot.set(-0.5, o.ry + Math.PI, 0);
+        o.hand.tCurl = 0.7;
+      } else o.hand.tRot.y = o.ry + Math.PI;
+      stepHand(o.hand, dt);
+    }
+    camera.position.copy(camHome);
+    if (t < shake.until) {
+      const a = shake.amp * ((shake.until - t) / 260);
+      camera.position.add(v1.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, 0));
+    }
+    camera.lookAt(camLook);
+    renderer.render(scene, camera);
+  }
+  function start() {
+    if (running) return;
+    running = true;
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+  function stop() {
+    running = false;
+    cancelAnimationFrame(raf);
+  }
+  start();
+  return {
+    update,
+    start,
+    stop,
+    resize,
+    setStyle(style) {
+      state.style = style;
+      state.styleAt = now();
+    },
+    // dùng cho kiểm thử
+    onStats(fn) {
+      statsFn = fn;
+      sFrames = sWorst = sStart = 0;
+    },
+    quality: () => ({ ratio, shadows: renderer.shadowMap.enabled }),
+    debug: () => ({ boardCards: boardCards.length, pile: pile.length, cards: myCards.size, opp: opp.length }),
+    dispose() {
+      stop();
+      ro.disconnect();
+      canvas.remove();
+      renderer.dispose();
+    },
+  };
+}

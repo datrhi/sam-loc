@@ -876,3 +876,116 @@ progress {
     transition: none !important;
   }
 }
+
+/* Chế độ 3D góc nhìn thứ nhất */
+.table-heading .toggle-3d {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.table-heading .toggle-3d + .icon-button {
+  margin-left: 0;
+}
+.toggle-3d[aria-pressed="true"] {
+  background: var(--gold);
+  color: #10241d;
+}
+#smash {
+  display: none;
+}
+.view3d #smash:not([hidden]) {
+  display: inline-block;
+}
+.view3d .table {
+  background: #0c1a15;
+  overflow: hidden;
+  border-radius: 22px;
+  touch-action: none;
+  min-height: 300px;
+}
+.view3d .scene3d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.view3d #opponents,
+.view3d #board,
+.view3d #room-label,
+.view3d #hand {
+  display: none;
+}
+.view3d #hand {
+  height: 0;
+  padding: 0;
+}
+.view3d #center {
+  top: 8px;
+  transform: translateX(-50%);
+  width: calc(100% - 16px);
+  max-width: 460px;
+  pointer-events: none;
+  text-shadow: 0 1px 3px #000c;
+}
+.view3d #center button {
+  pointer-events: auto;
+}
+.view3d #turn-status {
+  margin: 0;
+  font-size: 12px;
+}
+.view3d #countdown {
+  display: block;
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  #table-screen.view3d {
+    grid-template-rows: 28px 1fr 44px;
+  }
+  .view3d .table {
+    grid-column: 1/3;
+    grid-row: 2;
+    min-height: 0;
+  }
+  .view3d .hand-heading {
+    grid-column: 1;
+    grid-row: 3;
+    align-self: center;
+  }
+  .view3d .game-actions {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: center;
+  }
+}
+
+#fps-readout {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 3;
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #000a;
+  color: #9dffb0;
+  font: 11px/1.35 ui-monospace, Menlo, monospace;
+  pointer-events: none;
+  white-space: pre;
+}
+.toggle-fps {
+  margin-left: 0 !important;
+  font-size: 9px;
+  letter-spacing: -0.3px;
+  padding: 0;
+  font-weight: 700;
+}
+.toggle-fps[aria-pressed="true"] {
+  background: #9dffb0;
+  color: #10241d;
+}
+.table-heading .toggle-fps[hidden] {
+  display: none;
+}

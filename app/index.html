@@ -106,12 +106,28 @@
         <div class="table-heading">
           <span id="mode-label" class="eyebrow"></span
           ><span id="connection" role="status"></span
+          ><button
+            id="toggle-3d"
+            class="icon-button toggle-3d"
+            aria-label="Chế độ 3D"
+            aria-pressed="false"
+          >
+            3D</button
+          ><button
+            id="toggle-fps"
+            class="icon-button toggle-fps"
+            aria-label="Hiện FPS"
+            aria-pressed="false"
+            hidden
+          >
+            FPS</button
           ><button id="game-rules" class="icon-button" aria-label="Luật chơi">
             ?
           </button>
         </div>
         <div id="table" class="table">
           <div id="opponents"></div>
+          <pre id="fps-readout" role="status" hidden></pre>
           <section id="center">
             <span id="room-label"></span>
             <div id="board" aria-label="Bài trên bàn"></div>
@@ -141,7 +157,8 @@
           ><button id="hint" class="secondary">Gợi ý</button
           ><button id="clear" class="secondary">Bỏ chọn</button
           ><button id="pass" class="secondary">Bỏ lượt</button
-          ><button id="play" class="primary">Đánh</button>
+          ><button id="play" class="primary">Đánh</button
+          ><button id="smash" class="primary smash" hidden>Đập</button>
         </div>
       </main>
       <footer>

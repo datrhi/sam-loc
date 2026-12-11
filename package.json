@@ -16,10 +16,13 @@
     "test:engine": "cargo test --manifest-path engine/Cargo.toml --locked",
     "test:browser": "node tests/browser/run.mjs",
     "deploy": "node scripts/deploy.mjs",
-    "provision": "node scripts/provision.mjs"
+    "provision": "node scripts/provision.mjs",
+    "vendor:three": "node scripts/vendor-three.mjs",
+    "build:hand": "node scripts/make-hand.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.56.1",
+    "three": "^0.170.0",
     "wrangler": "4.171.0"
   }
 }

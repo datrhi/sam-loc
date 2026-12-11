@@ -10,6 +10,16 @@ Offline-first PWA for **2–5 players**, live at **https://samloc.hieuintech.com
 - No host transfer, host-owned room lifetime, automatic room deletion or bot takeover. If everyone disconnects, server alarms keep resolving the current hand. The room/result stays stored.
 - PWA: verified offline cache generations, manual/automatic update downloads and progress, safe activation, iOS Web Clip. App IDs and caches are separate from Spider Solitaire/Caro.
 
+## 3D first-person table (opt-in)
+
+The **3D** button on the table switches to a Three.js first-person view: your left hand fans the cards, your right hand picks the selected cards, and the other players' hands hold card backs around the table. Choose **Đánh** for a normal throw (cards arc and slide onto the felt) or **Đập** for a smash (fast drop, bounce, camera shake, vibration where supported). Both use identical rules and scoring; the style is cosmetic and local for now. Opponents smash automatically on plays of 4+ cards.
+
+The view is a display layer only (`app/table3d.js`): the engine and server remain authoritative, and the 2D table remains the default and the fallback when WebGL is unavailable.
+
+- **Play style sync:** the chosen style is sent with the action and the room broadcasts `lastPlay {revision, seat, style}`, so every player sees the same throw. Style never affects rules or scoring; an unknown value is treated as normal. Offline bots smash on plays of 4+ cards.
+- **Hands:** `app/assets/hand.glb` is a skinned hand with named bones (`wrist`, `palm`, `{index,middle,ring,pinky}_{1,2,3}`, `thumb_{1,2}`), shared by the player and all opponents. `npm run build:hand` regenerates it; an artist can replace it with a Blender export that keeps the bone names. If it fails to load, procedural hands are used.
+- **Three.js r170 (MIT)** is a pinned dev dependency, vendored into `app/vendor/` by `npm run vendor:three` so the scene works offline and is part of the verified PWA cache.
+
 ## Engine
 
 Original Rust engine compiled to WebAssembly from the first release. The same WASM module runs offline and in the authoritative Durable Object. JSON ABI (`alloc`, `run`, `result_len`, `release`) avoids separate browser/server rule implementations.
