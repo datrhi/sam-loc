@@ -6,6 +6,7 @@ import * as SkeletonUtils from "./vendor/SkeletonUtils.js";
 
 const CW = 0.34,
   CH = 0.48,
+  BOARD_Z = -0.42, // bài vừa đánh nằm xa quạt bài của người chơi để luôn nhìn thấy
   SKIN = 0xe3b08f,
   clamp = (v, a, b) => Math.min(b, Math.max(a, v)),
   ease = (t) => 1 - Math.pow(1 - t, 3),
@@ -255,8 +256,8 @@ export async function createTable3D(container, { onToggle } = {}) {
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 20),
     camHome = new THREE.Vector3(0, 1.32, 2.05),
     camLook = new THREE.Vector3(0, 0.02, -0.15);
-  scene.add(new THREE.HemisphereLight(0xfff2dc, 0x1a2b24, 0.95));
-  const lamp = new THREE.SpotLight(0xffe2b0, 90, 9, 0.9, 0.6, 1.6);
+  scene.add(new THREE.HemisphereLight(0xfff2dc, 0x1a2b24, 0.8));
+  const lamp = new THREE.SpotLight(0xffe2b0, 55, 9, 0.9, 0.6, 1.6);
   lamp.position.set(0, 3.2, 0.6);
   lamp.castShadow = true;
   lamp.shadow.mapSize.set(512, 512);
@@ -279,6 +280,19 @@ export async function createTable3D(container, { onToggle } = {}) {
   rim.scale.set(1, 0.78, 1);
   rim.position.y = 0.0;
   scene.add(felt, rim);
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.17, 0.2, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xfff0c0,
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.visible = false;
+  scene.add(ring);
 
   const cardGeo = new THREE.BoxGeometry(CW, CH, 0.004),
     sideMat = new THREE.MeshStandardMaterial({ color: 0xe9e0cc }),
@@ -333,7 +347,7 @@ export async function createTable3D(container, { onToggle } = {}) {
   const pile = [],
     boardCards = [],
     tweens = [],
-    shake = { until: 0, amp: 0 },
+    shake = { until: 0, amp: 0, dur: 260 },
     state = {
       cards: [],
       selected: new Set(),
@@ -369,6 +383,17 @@ export async function createTable3D(container, { onToggle } = {}) {
       src.buffer = buf;
       src.connect(f).connect(ac.destination);
       src.start();
+      if (smash) {
+        const o = ac.createOscillator(),
+          g = ac.createGain();
+        o.frequency.setValueAtTime(150, ac.currentTime);
+        o.frequency.exponentialRampToValueAtTime(40, ac.currentTime + 0.22);
+        g.gain.setValueAtTime(0.9, ac.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.25);
+        o.connect(g).connect(ac.destination);
+        o.start();
+        o.stop(ac.currentTime + 0.26);
+      }
     } catch {}
   }
 
@@ -405,26 +430,34 @@ export async function createTable3D(container, { onToggle } = {}) {
     });
   }
 
+  const vA = new THREE.Vector3(),
+    vB = new THREE.Vector3(),
+    vC = new THREE.Vector3();
   function placeRightHand() {
-    const sel = state.cards.filter((c) => state.selected.has(c));
     if (now() < right.until) return;
+    const sel = state.cards.filter((c) => state.selected.has(c) && myCards.has(c));
     if (!sel.length) {
-      right.tPos.set(narrow ? 0.42 : 0.9, 0.3, 1.45);
-      right.tRot.set(-0.35, -0.25, 0);
-      right.tCurl = 0.25;
+      // Nghỉ ở góc dưới bên phải, không che bài.
+      right.tPos.set(narrow ? 0.62 : 0.8, 0.14, narrow ? 1.95 : 1.6);
+      right.tRot.set(-0.05, -0.25, 0);
+      right.tCurl = 0.3;
+      right.shoulder.set(0.9, -0.6, 3.4);
       return;
     }
-    // Tay phải kẹp cụm lá được chọn từ mép trên.
-    const v = new THREE.Vector3();
-    for (const c of sel) {
-      const m = myCards.get(c);
-      if (m) v.add(mine.localToWorld(m.position.clone()));
-    }
-    v.multiplyScalar(1 / sel.length);
-    const top = v.clone().add(new THREE.Vector3(0.0, CH * 0.5 + 0.01, 0.07));
-    right.tPos.copy(top);
-    right.tRot.set(-1.15, 0.0, 0);
-    right.tCurl = 0.75;
+    // Tay phải chạm vào mép dưới của cụm lá được chọn (từ phía người chơi),
+    // ngón tay hướng lên theo mặt bài nên không đè lên số và chất.
+    mine.updateMatrixWorld(true);
+    vA.set(0, 0, 0);
+    for (const c of sel) vA.add(vB.copy(myCards.get(c).position));
+    vA.multiplyScalar(1 / sel.length);
+    const lowest = Math.min(...sel.map((c) => myCards.get(c).position.y));
+    vA.y = lowest - CH * 0.5 - 0.05;
+    vA.z += 0.05;
+    mine.localToWorld(vA);
+    right.tPos.copy(vA);
+    right.tRot.set(0.85, clamp(-vA.x * 0.2, -0.3, 0.3), 0);
+    right.tCurl = 0.55;
+    right.shoulder.set(0.55 + vA.x * 0.45, -0.6, 3.4);
   }
   const now = () => performance.now();
 
@@ -499,14 +532,14 @@ export async function createTable3D(container, { onToggle } = {}) {
   function slotFor(i, total) {
     const spacing = Math.min(0.18, 0.9 / Math.max(1, total)),
       x = (i - (total - 1) / 2) * spacing;
-    return { x, z: 0.05 + ((i * 7) % 5) * 0.004, r: (((i * 13) % 7) - 3) * 0.015 };
+    return { x, z: BOARD_Z + ((i * 7) % 5) * 0.004, r: (((i * 13) % 7) - 3) * 0.015 };
   }
 
   function shiftToPile() {
     for (const m of boardCards.splice(0)) {
       const t = pile.length;
-      const px = -1.35 + ((t * 0.37) % 0.5),
-        pz = 0.6 + ((t * 0.53) % 0.7) - 0.35,
+      const px = -1.05 + ((t * 0.37) % 0.45),
+        pz = BOARD_Z + ((t * 0.53) % 0.6) - 0.3,
         pr = ((t * 1.7) % 6.28) - 3.14,
         from = m.position.clone(),
         fr = m.rotation.z;
@@ -524,72 +557,124 @@ export async function createTable3D(container, { onToggle } = {}) {
     while (pile.length > 28) scene.remove(pile.shift());
   }
 
+  // "Đánh": tay nhẹ nhàng trượt cụm bài ra giữa bàn rồi buông.
+  // "Đập": tay nhấc cụm bài lên cao, dừng một nhịp rồi giáng mạnh xuống mặt bàn
+  // (rung màn hình, sóng chấn động, bài nảy và văng nhẹ, tiếng trầm).
   function throwCards(cards, style, moverHand, from) {
     shiftToPile();
     const total = cards.length,
       smash = style === "smash",
-      list = [];
+      dur = smash ? 640 : 520,
+      list = [],
+      mid = Math.floor((total - 1) / 2),
+      apexY = 0.78,
+      side = new THREE.Vector3(from.x, 0, from.z - BOARD_Z).normalize();
+    if (!isFinite(side.x) || (side.x === 0 && side.z === 0)) side.set(0, 0, 1);
+    const scatter = cards.map((_, i) => ({
+      x: (Math.sin(i * 12.9 + total) * 0.5) * 0.07,
+      z: (Math.cos(i * 7.3 + total) * 0.5) * 0.06,
+      r: Math.sin(i * 5.1 + 1) * 0.22,
+    }));
     cards.forEach((c, i) => {
       const m = makeCard(c);
       m.userData.card = c;
-      const to = slotFor(i, total);
       m.rotation.order = "XYZ";
       m.position.copy(from);
       m.rotation.x = -Math.PI / 2 + 0.7;
+      m.visible = false;
       scene.add(m);
       boardCards.push(m);
       list.push(m);
-      const start = from.clone(),
-        dur = smash ? 170 : 420,
-        delay = i * (smash ? 8 : 35);
-      let sounded = false;
-      m.visible = false;
-      tween(
-        dur,
-        (p) => {
-          m.visible = true;
-          const e = smash ? p * p : ease(p),
-            arc = smash ? 0 : Math.sin(p * Math.PI) * 0.18;
-          m.position.set(
-            start.x + (to.x - start.x) * e,
-            smash
-              ? 0.006 + (start.y - 0.006) * (1 - e) +
-                (p > 0.999 ? 0 : 0)
-              : 0.006 + (start.y - 0.006) * (1 - e) + arc,
-            start.z + (to.z - start.z) * e,
-          );
-          m.rotation.x = -Math.PI / 2 + (smash ? 0.5 : 0.7) * (1 - e);
-          m.rotation.z = to.r * e;
-          if (p >= 1 && !sounded && i === 0) {
-            sounded = true;
-            sound(smash ? "smash" : "slide");
-            if (smash) {
-              shake.until = now() + 260;
-              shake.amp = 0.03;
-              try {
-                navigator.vibrate?.(30);
-              } catch {}
-              // nảy nhẹ khi chạm bàn
-              list.forEach((c2, j) =>
-                tween(200, (q) => {
-                  c2.position.y = 0.006 + Math.sin(q * Math.PI) * 0.05 * (1 - q);
-                  c2.rotation.z = slotFor(j, total).r + Math.sin(q * 10) * 0.02 * (1 - q);
-                }),
-              );
-            }
-          }
-        },
-        delay,
-      );
+    });
+    const slots = cards.map((_, i) => slotFor(i, total)),
+      s0 = from.clone();
+    let landed = false;
+    // Vị trí/góc của cả cụm theo thời gian, p ∈ [0,1].
+    const pose = (p) => {
+      if (!smash) {
+        const e = ease(p);
+        return { h: e, y: 0.006 + (s0.y - 0.006) * (1 - e) + Math.sin(p * Math.PI) * 0.1, tilt: 0.7 * (1 - e), grip: 0.5 };
+      }
+      if (p < 0.55) {
+        const e = ease(p / 0.55);
+        return { h: e, y: s0.y + (apexY - s0.y) * e, tilt: 0.7 + 0.35 * e, grip: 0.9 };
+      }
+      if (p < 0.74) {
+        const q = (p - 0.55) / 0.19;
+        return { h: 1, y: apexY + Math.sin(q * 18) * 0.006, tilt: 1.05, grip: 1 };
+      }
+      const q = (p - 0.74) / 0.26;
+      return { h: 1, y: 0.006 + (apexY - 0.006) * (1 - q * q), tilt: 1.05 * (1 - q * q), grip: 1 };
+    };
+    tween(dur, (p) => {
+      const ps = pose(p);
+      list.forEach((m, i) => {
+        const to = slots[i];
+        m.visible = true;
+        m.position.set(
+          s0.x + (to.x - s0.x) * ps.h,
+          ps.y + (smash ? 0 : i * 0.001),
+          s0.z + (to.z - s0.z) * ps.h,
+        );
+        m.rotation.x = -Math.PI / 2 + ps.tilt;
+        m.rotation.z = to.r * ps.h;
+      });
+      if (moverHand) {
+        const c = list[mid].position,
+          h = moverHand;
+        // Tay đi cùng cụm bài, nằm phía sau (về phía người đánh).
+        h.tPos.set(c.x + side.x * 0.2, c.y + (smash ? 0.1 : 0.08), c.z + side.z * 0.2);
+        h.tCurl = ps.grip * (smash ? 1 : 0.55);
+        h.tRot.x = smash ? (p < 0.74 ? 0.25 : -0.9) : 0.15;
+      }
+      if (p >= 1 && !landed) {
+        landed = true;
+        sound(smash ? "smash" : "slide");
+        if (moverHand) {
+          // buông tay, mở bàn tay trước khi rút về
+          moverHand.tCurl = 0.1;
+        }
+        if (smash) impact(list, slots, scatter);
+      }
     });
     if (moverHand) {
-      const h = moverHand,
-        out = from.clone().lerp(new THREE.Vector3(0, 0.12, 0.05), smash ? 1 : 0.85);
-      h.until = now() + (smash ? 380 : 620);
-      h.tPos.copy(out);
-      h.tCurl = smash ? 0.15 : 0.5;
-      h.tRot.set(smash ? -1.1 : -0.35, h.tRot.y, 0);
-      setTimeout(() => (h.until = 0), smash ? 280 : 480);
+      const h = moverHand;
+      h.until = now() + dur + (smash ? 380 : 300);
+    }
+  }
+
+  function impact(list, slots, scatter) {
+    shake.until = now() + 340;
+    shake.dur = 340;
+    shake.amp = 0.075;
+    try {
+      navigator.vibrate?.([40, 20, 25]);
+    } catch {}
+    // sóng chấn động trên mặt nỉ
+    ring.visible = true;
+    ring.position.set(0, 0.012, BOARD_Z);
+    tween(420, (q) => {
+      const e = ease(q);
+      ring.scale.setScalar(0.4 + e * 5.5);
+      ring.material.opacity = 0.7 * (1 - q);
+      if (q >= 1) ring.visible = false;
+    });
+    // bài nảy lên và văng nhẹ
+    list.forEach((m, j) => {
+      const to = slots[j],
+        sc = scatter[j];
+      tween(320, (q) => {
+        const e = ease(q);
+        m.position.x = to.x + sc.x * e;
+        m.position.z = to.z + sc.z * e;
+        m.position.y = 0.006 + Math.sin(q * Math.PI) * 0.09 * (1 - q * 0.5);
+        m.rotation.z = to.r + sc.r * e + Math.sin(q * 14) * 0.03 * (1 - q);
+      });
+    });
+    // bài cũ trên bàn nảy theo
+    for (const m of pile) {
+      const y0 = m.position.y;
+      tween(260, (q) => (m.position.y = y0 + Math.sin(q * Math.PI) * 0.035 * (1 - q)));
     }
   }
 
@@ -706,7 +791,8 @@ export async function createTable3D(container, { onToggle } = {}) {
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.9 ? 72 : camera.aspect < 1.4 ? 62 : 52;
     narrow = camera.aspect < 0.9;
-    camHome.set(0, narrow ? 1.7 : 1.4, narrow ? 2.6 : 2.2);
+    camHome.set(0, narrow ? 1.85 : 1.6, narrow ? 2.75 : 2.2);
+    camLook.set(0, 0.02, narrow ? -0.4 : 0.1);
     sideX = narrow ? 1.12 : camera.aspect < 1.4 ? 1.5 : 1.85;
     if (state.slots) {
       state.slots = null;
@@ -801,9 +887,9 @@ export async function createTable3D(container, { onToggle } = {}) {
       if (p >= 1) tweens.splice(i, 1);
     }
     // bài trên tay trái
-    mine.position.set(0, narrow ? 0.62 : 0.66, 1.4);
-    mine.rotation.x = -0.55;
-    mine.scale.setScalar(narrow ? 0.62 : 0.78);
+    mine.position.set(0, narrow ? 0.5 : 0.62, narrow ? 1.8 : 1.5);
+    mine.rotation.x = -0.6;
+    mine.scale.setScalar(narrow ? 0.6 : 0.5);
     const kk = 1 - Math.exp(-dt * 14);
     for (const m of myCards.values()) {
       const g = m.userData.target;
@@ -814,7 +900,7 @@ export async function createTable3D(container, { onToggle } = {}) {
       m.rotation.z += (g.rz - m.rotation.z) * kk;
     }
     // tay trái giữ gốc quạt bài
-    left.tPos.set(-0.1, 0.3, 1.55);
+    left.tPos.set(-0.1, 0.3, narrow ? 1.8 : 1.55);
     left.tRot.set(-0.9, -0.1, 0);
     left.tCurl = 0.8;
     placeRightHand();
@@ -830,7 +916,7 @@ export async function createTable3D(container, { onToggle } = {}) {
     }
     camera.position.copy(camHome);
     if (t < shake.until) {
-      const a = shake.amp * ((shake.until - t) / 260);
+      const a = shake.amp * ((shake.until - t) / (shake.dur || 260));
       camera.position.add(v1.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, 0));
     }
     camera.lookAt(camLook);
