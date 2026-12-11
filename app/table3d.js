@@ -252,7 +252,8 @@ export async function createTable3D(container, { onToggle } = {}) {
   scene.background = new THREE.Color(0x0c1a15);
   scene.fog = new THREE.Fog(0x0c1a15, 4, 9);
   let sideX = 1.75,
-    narrow = false;
+    narrow = false,
+    boardScale = 1.3;
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 20),
     camHome = new THREE.Vector3(0, 1.32, 2.05),
     camLook = new THREE.Vector3(0, 0.02, -0.15);
@@ -307,7 +308,7 @@ export async function createTable3D(container, { onToggle } = {}) {
         const t = new THREE.CanvasTexture(faceCanvas(c));
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = 4;
-        m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 });
+        m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, color: 0xd8d0be });
         faceMats.set(c, m);
       }
       return m;
@@ -451,12 +452,12 @@ export async function createTable3D(container, { onToggle } = {}) {
     for (const c of sel) vA.add(vB.copy(myCards.get(c).position));
     vA.multiplyScalar(1 / sel.length);
     const lowest = Math.min(...sel.map((c) => myCards.get(c).position.y));
-    vA.y = lowest - CH * 0.5 - 0.05;
+    vA.y = lowest - CH * 0.5 - 0.17;
     vA.z += 0.05;
     mine.localToWorld(vA);
     right.tPos.copy(vA);
     right.tRot.set(0.85, clamp(-vA.x * 0.2, -0.3, 0.3), 0);
-    right.tCurl = 0.55;
+    right.tCurl = 0.45;
     right.shoulder.set(0.55 + vA.x * 0.45, -0.6, 3.4);
   }
   const now = () => performance.now();
@@ -530,7 +531,7 @@ export async function createTable3D(container, { onToggle } = {}) {
   }
 
   function slotFor(i, total) {
-    const spacing = Math.min(0.18, 0.9 / Math.max(1, total)),
+    const spacing = Math.min(0.18 * boardScale, 1.7 / Math.max(1, total)),
       x = (i - (total - 1) / 2) * spacing;
     return { x, z: BOARD_Z + ((i * 7) % 5) * 0.004, r: (((i * 13) % 7) - 3) * 0.015 };
   }
@@ -579,6 +580,7 @@ export async function createTable3D(container, { onToggle } = {}) {
       const m = makeCard(c);
       m.userData.card = c;
       m.rotation.order = "XYZ";
+      m.scale.setScalar(boardScale);
       m.position.copy(from);
       m.rotation.x = -Math.PI / 2 + 0.7;
       m.visible = false;
@@ -683,6 +685,7 @@ export async function createTable3D(container, { onToggle } = {}) {
     cards.forEach((c, i) => {
       const m = makeCard(c),
         s = slotFor(i, cards.length);
+      m.scale.setScalar(boardScale);
       m.rotation.x = -Math.PI / 2;
       m.rotation.z = s.r;
       m.position.set(s.x, 0.006, s.z);
@@ -791,6 +794,8 @@ export async function createTable3D(container, { onToggle } = {}) {
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.9 ? 72 : camera.aspect < 1.4 ? 62 : 52;
     narrow = camera.aspect < 0.9;
+    boardScale = narrow ? 1.7 : 1.35;
+    for (const m of [...boardCards, ...pile]) m.scale.setScalar(boardScale);
     camHome.set(0, narrow ? 1.85 : 1.6, narrow ? 2.75 : 2.2);
     camLook.set(0, 0.02, narrow ? -0.4 : 0.1);
     sideX = narrow ? 1.12 : camera.aspect < 1.4 ? 1.5 : 1.85;
