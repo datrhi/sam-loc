@@ -80,6 +80,7 @@ export class SamLocRoom {
             ),
           }
         : null,
+      lastPlay: d.lastPlay ?? null,
       deadline: d.deadline,
       serverNow: Date.now(),
       round: d.round,
@@ -240,6 +241,13 @@ export class SamLocRoom {
             cards: v.cards,
             bid: v.bid,
           });
+          // Kiểu đánh chỉ là hiệu ứng hiển thị; luật và điểm không đổi.
+          if (v.kind === "play")
+            d.lastPlay = {
+              revision: d.game.revision,
+              seat: p,
+              style: v.style === "smash" ? "smash" : "normal",
+            };
           if (d.game.phase === "finished") d.deadline = null;
           else if (before.phase !== d.game.phase || v.kind !== "bid")
             d.deadline = Date.now() + TURN;

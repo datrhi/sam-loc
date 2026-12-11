@@ -159,8 +159,18 @@ test(
         type: "action",
         kind: "play",
         cards: [Math.min(...cs[0].state.game.hands[0])],
+        style: "smash",
       });
       await until(() => cs.every((c) => c.state.game.turn === 1));
+      assert(
+        cs.every(
+          (c) =>
+            c.state.lastPlay?.style === "smash" &&
+            c.state.lastPlay.seat === 0 &&
+            c.state.lastPlay.revision === c.state.game.revision,
+        ),
+        "play style is broadcast to every seat",
+      );
       const hand = cs[1].state.game.hands[1].slice();
       cs[1].close();
       await until(() => cs[0].state.players[1].connected === false);

@@ -133,7 +133,7 @@ async function set3d(on) {
     try {
       const m = await import("./table3d.js");
       if (!m.webglAvailable()) throw Error("no webgl");
-      scene3d = m.createTable3D($("table"), {
+      scene3d = await m.createTable3D($("table"), {
         onToggle: (c) => {
           if (locked) return;
           selected.has(c) ? selected.delete(c) : selected.add(c);
@@ -167,6 +167,7 @@ function sync3d(cs) {
     meSeat: me,
     mover: lastTurn,
     revision: game.revision,
+    lastPlay: mode === "online" ? (view?.lastPlay ?? null) : null,
     cards: cs || hand().slice().sort((a, b) => (reversed ? b - a : a - b)),
     selected: new Set(selected),
     board: game.board,
@@ -337,10 +338,10 @@ function updateState(next) {
   }
   render();
 }
-function act(kind, cards = [], bid = false) {
+function act(kind, cards = [], bid = false, style = "normal") {
   if (locked) return;
   if (mode === "online") {
-    online.send({ type: "action", kind, cards, bid });
+    online.send({ type: "action", kind, cards, bid, style });
     return;
   }
   try {
@@ -526,11 +527,11 @@ $("bid-yes").onclick = () => act("bid", [], true);
 $("bid-no").onclick = () => act("bid", [], false);
 $("play").onclick = () => {
   scene3d?.setStyle("normal");
-  act("play", [...selected]);
+  act("play", [...selected], false, "normal");
 };
 $("smash").onclick = () => {
   scene3d?.setStyle("smash");
-  act("play", [...selected]);
+  act("play", [...selected], false, "smash");
 };
 $("toggle-3d").onclick = () => set3d(!$("table-screen").classList.contains("view3d"));
 $("pass").onclick = () => act("pass");

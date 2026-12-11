@@ -1,6 +1,8 @@
 // Góc nhìn thứ nhất 3D cho bàn Sâm Lốc: tay, bài, bàn và các kiểu đánh.
 // Chỉ là lớp hiển thị. Luật, lượt và điểm số vẫn do engine/server quyết định.
 import * as THREE from "./vendor/three.module.min.js";
+import { GLTFLoader } from "./vendor/GLTFLoader.js";
+import * as SkeletonUtils from "./vendor/SkeletonUtils.js";
 
 const CW = 0.34,
   CH = 0.48,
@@ -78,14 +80,13 @@ function backCanvas() {
   return cv;
 }
 
-function makeHand(sleeve) {
-  const root = new THREE.Group(),
-    skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.7 }),
-    cloth = new THREE.MeshStandardMaterial({ color: sleeve, roughness: 0.9 }),
+// Bàn tay procedural, dùng khi chưa tải được assets/hand.glb.
+function proceduralRig(skin) {
+  const group = new THREE.Group(),
     joints = [];
   const palm = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.03, 0.1), skin);
   palm.castShadow = true;
-  root.add(palm);
+  group.add(palm);
   const seg = (parent, len, r, z0) => {
     const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 3, 8), skin);
     m.rotation.x = Math.PI / 2;
@@ -93,13 +94,12 @@ function makeHand(sleeve) {
     m.castShadow = true;
     parent.add(m);
   };
-  const fingers = [
+  for (const [x, len] of [
     [0.036, 0.046],
     [0.012, 0.054],
     [-0.012, 0.05],
     [-0.036, 0.04],
-  ];
-  for (const [x, len] of fingers) {
+  ]) {
     const a = new THREE.Group(),
       b = new THREE.Group(),
       c = new THREE.Group();
@@ -111,7 +111,7 @@ function makeHand(sleeve) {
     seg(c, len * 0.6, 0.0085, 0);
     a.add(b);
     b.add(c);
-    root.add(a);
+    group.add(a);
     joints.push([a, b, c]);
   }
   const t1 = new THREE.Group(),
@@ -122,17 +122,47 @@ function makeHand(sleeve) {
   t2.position.z = -0.05;
   seg(t2, 0.035, 0.0105, 0);
   t1.add(t2);
-  root.add(t1);
+  group.add(t1);
+  const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.033, 0.07, 12), skin);
+  wrist.rotation.x = Math.PI / 2;
+  wrist.position.z = 0.075;
+  group.add(wrist);
+  return { group, joints, thumb: [t1, t2] };
+}
+
+// Bàn tay từ GLB có khung xương đặt tên: {index,middle,ring,pinky}_{1,2,3}, thumb_{1,2}.
+function glbRig(proto) {
+  const group = SkeletonUtils.clone(proto.scene),
+    bone = (n) => group.getObjectByName(n);
+  group.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.frustumCulled = false;
+    }
+  });
+  return {
+    group,
+    joints: ["index", "middle", "ring", "pinky"].map((f) => [1, 2, 3].map((i) => bone(`${f}_${i}`))),
+    thumb: [bone("thumb_1"), bone("thumb_2")],
+  };
+}
+
+function makeHand(sleeve, proto) {
+  const root = new THREE.Group(),
+    skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.7 }),
+    cloth = new THREE.MeshStandardMaterial({ color: sleeve, roughness: 0.9 });
+  let rig;
+  try {
+    rig = proto ? glbRig(proto) : proceduralRig(skin);
+    if (rig.joints.flat().concat(rig.thumb).some((j) => !j)) throw Error("bones");
+  } catch {
+    rig = proceduralRig(skin);
+  }
+  const { joints, thumb } = rig;
+  root.add(rig.group);
   // Cánh tay nối cổ tay với "vai" ngoài khung hình, nên luôn đi ra từ mép bàn.
   const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.028, 1, 14), cloth);
   arm.castShadow = true;
-  const wrist = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.03, 0.033, 0.07, 12),
-    skin,
-  );
-  wrist.rotation.x = Math.PI / 2;
-  wrist.position.z = 0.075;
-  root.add(wrist);
   root.scale.setScalar(1.5);
   const hand = {
     root,
@@ -141,14 +171,13 @@ function makeHand(sleeve) {
     curl: 0,
     set(curl) {
       this.curl = curl;
-      joints.forEach(([a, b, c], i) => {
-        const k = 1 - i * 0 + 0;
-        a.rotation.x = -curl * 1.0 * k;
+      for (const [a, b, c] of joints) {
+        a.rotation.x = -curl;
         b.rotation.x = -curl * 1.25;
         c.rotation.x = -curl * 0.9;
-      });
-      t1.rotation.x = -curl * 0.5;
-      t2.rotation.x = -curl * 0.7;
+      }
+      thumb[0].rotation.x = -curl * 0.5;
+      thumb[1].rotation.x = -curl * 0.7;
     },
     pos: new THREE.Vector3(),
     rot: new THREE.Euler(),
@@ -196,7 +225,13 @@ function drawLabel(sp, name, status, active, off) {
   tex.needsUpdate = true;
 }
 
-export function createTable3D(container, { onToggle } = {}) {
+export async function createTable3D(container, { onToggle } = {}) {
+  let proto = null;
+  try {
+    proto = await new GLTFLoader().loadAsync(new URL("./assets/hand.glb", import.meta.url).href);
+  } catch (e) {
+    console.warn("hand.glb unavailable, using procedural hands", e);
+  }
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
     alpha: false,
@@ -280,8 +315,8 @@ export function createTable3D(container, { onToggle } = {}) {
   // Người chơi.
   const mine = new THREE.Group(),
     myCards = new Map(),
-    left = makeHand(0x2d4a7a),
-    right = makeHand(0x2d4a7a);
+    left = makeHand(0x2d4a7a, proto),
+    right = makeHand(0x2d4a7a, proto);
   left.root.scale.set(-1.5, 1.5, 1.5);
   scene.add(mine, left.root, right.root, left.arm, right.arm);
   left.shoulder.set(-0.8, -0.6, 3.4);
@@ -422,7 +457,7 @@ export function createTable3D(container, { onToggle } = {}) {
     const sleeves = [0x7a4a2d, 0x4a2d7a, 0x2d7a5a, 0x7a2d4a];
     slots.forEach(([x, z, ry], i) => {
       const group = new THREE.Group(),
-        hand = makeHand(sleeves[i % 4]),
+        hand = makeHand(sleeves[i % 4], proto),
         label = labelSprite();
       group.position.set(x, 0, z);
       group.rotation.y = ry;
@@ -603,13 +638,17 @@ export function createTable3D(container, { onToggle } = {}) {
         const isMe = s.mover === s.meSeat,
           idx = s.opponents.findIndex((o) => o.seat === s.mover),
           o = idx >= 0 ? opp[idx] : null,
-          style = isMe
-            ? now() - state.styleAt < 6000
-              ? state.style || "normal"
-              : "normal"
-            : s.board.length >= 4
-              ? "smash"
-              : "normal",
+          lp = s.lastPlay,
+          style =
+            lp && lp.revision === s.revision && lp.seat === s.mover
+              ? lp.style
+              : isMe
+                ? now() - state.styleAt < 6000
+                  ? state.style || "normal"
+                  : "normal"
+                : s.board.length >= 4
+                  ? "smash"
+                  : "normal",
           from = isMe
             ? right.pos.clone().add(new THREE.Vector3(0, 0, -0.05))
             : o
