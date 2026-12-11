@@ -21,7 +21,14 @@ let game = null,
   resultKey = "",
   setupMode = "offline",
   reversed = false,
-  tableActive = false;
+  tableActive = false,
+  scene3d = null,
+  loading3d = false,
+  want3d = false,
+  lastTurn = null;
+try {
+  want3d = localStorage.getItem("sam-loc-3d") === "1";
+} catch {}
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 let saved = null;
 try {
@@ -100,6 +107,79 @@ const isTurn = () =>
   game.turn === seat() &&
   (mode !== "online" || connection === "connected") &&
   !locked;
+function seatStatus(p) {
+  return !p.connected
+    ? "● Mất kết nối"
+    : game?.phase === "bidding"
+      ? game.bids[p.index] === null
+        ? "Đang chọn…"
+        : game.bids[p.index]
+          ? "Báo Sâm!"
+          : "Chơi thường"
+      : game?.phase === "playing"
+        ? game.hands[p.index].length === 1
+          ? "BÁO MỘT"
+          : `${game.hands[p.index].length} lá${game.passed[p.index] ? " · Bỏ lượt" : ""}`
+        : p.ready
+          ? "✓ Sẵn sàng"
+          : "Đang chờ";
+}
+async function set3d(on) {
+  want3d = on;
+  try {
+    localStorage.setItem("sam-loc-3d", on ? "1" : "0");
+  } catch {}
+  if (on && !scene3d) {
+    try {
+      const m = await import("./table3d.js");
+      if (!m.webglAvailable()) throw Error("no webgl");
+      scene3d = m.createTable3D($("table"), {
+        onToggle: (c) => {
+          if (locked) return;
+          selected.has(c) ? selected.delete(c) : selected.add(c);
+          renderHand();
+        },
+      });
+    } catch (e) {
+      console.error(e);
+      want3d = false;
+      toast("Thiết bị chưa hỗ trợ chế độ 3D.");
+    }
+  }
+  const active = want3d && !!scene3d;
+  $("table-screen").classList.toggle("view3d", active);
+  $("toggle-3d").setAttribute("aria-pressed", active);
+  $("smash").hidden = !active;
+  active ? scene3d.start() : scene3d?.stop();
+  if (active) {
+    scene3d.resize();
+    sync3d();
+  }
+}
+function sync3d(cs) {
+  if (!scene3d || !want3d || !game) return;
+  const me = seat(),
+    n = game.hands.length,
+    ps = players(),
+    order = [];
+  for (let k = 1; k < n; k++) order.push((me + k) % n);
+  scene3d.update({
+    meSeat: me,
+    mover: lastTurn,
+    revision: game.revision,
+    cards: cs || hand().slice().sort((a, b) => (reversed ? b - a : a - b)),
+    selected: new Set(selected),
+    board: game.board,
+    opponents: order.map((i) => ({
+      seat: i,
+      name: ps[i]?.name || `Ghế ${i + 1}`,
+      count: game.hands[i].filter((c) => c !== null).length,
+      status: seatStatus({ ...ps[i], index: i }),
+      active: game.phase === "playing" && game.turn === i,
+      off: ps[i] && !ps[i].connected,
+    })),
+  });
+}
 function renderHand() {
   const cs = hand()
     .slice()
@@ -116,6 +196,7 @@ function renderHand() {
           .every((c, i) => c === chosen[i]),
     );
   $("play").disabled = !isTurn() || !valid;
+  $("smash").disabled = $("play").disabled;
   $("pass").disabled = !isTurn() || !game.board.length;
   $("clear").disabled = !selected.size;
   $("hint").hidden = mode === "online";
@@ -123,6 +204,7 @@ function renderHand() {
   $("selected-status").textContent = chosen.length
     ? `${chosen.length} lá${valid ? " · Hợp lệ" : " · Chưa hợp lệ"}`
     : "Chạm bài để chọn";
+  sync3d(cs);
 }
 function render() {
   if (!tableActive || (!view && mode === "online")) return;
@@ -155,21 +237,7 @@ function render() {
       title.textContent = p.name;
       const status = document.createElement("small");
       status.className = "presence";
-      status.textContent = !p.connected
-        ? "● Mất kết nối"
-        : game?.phase === "bidding"
-          ? game.bids[p.index] === null
-            ? "Đang chọn…"
-            : game.bids[p.index]
-              ? "Báo Sâm!"
-              : "Chơi thường"
-          : game?.phase === "playing"
-            ? game.hands[p.index].length === 1
-              ? "BÁO MỘT"
-              : `${game.hands[p.index].length} lá${game.passed[p.index] ? " · Bỏ lượt" : ""}`
-            : p.ready
-              ? "✓ Sẵn sàng"
-              : "Đang chờ";
+      status.textContent = seatStatus(p);
       const score = document.createElement("span");
       score.className = "seat-score";
       score.textContent = `${game?.scores[p.index] ?? 0} điểm`;
@@ -214,6 +282,11 @@ function render() {
       resultKey = key;
       showResult();
     }
+  }
+  lastTurn = game?.turn ?? null;
+  if (want3d && !scene3d && !loading3d) {
+    loading3d = true;
+    set3d(true).finally(() => (loading3d = false));
   }
   scheduleAI();
 }
@@ -451,7 +524,15 @@ $("copy-room").onclick = async () => {
 };
 $("bid-yes").onclick = () => act("bid", [], true);
 $("bid-no").onclick = () => act("bid", [], false);
-$("play").onclick = () => act("play", [...selected]);
+$("play").onclick = () => {
+  scene3d?.setStyle("normal");
+  act("play", [...selected]);
+};
+$("smash").onclick = () => {
+  scene3d?.setStyle("smash");
+  act("play", [...selected]);
+};
+$("toggle-3d").onclick = () => set3d(!$("table-screen").classList.contains("view3d"));
 $("pass").onclick = () => act("pass");
 $("clear").onclick = () => {
   selected.clear();

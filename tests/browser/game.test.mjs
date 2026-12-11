@@ -222,3 +222,60 @@ test(
     }
   },
 );
+
+test(
+  "3D first-person table: select, normal play and smash",
+  { timeout: 60000 },
+  async () => {
+    const gl = await chromium.launch({
+        ...(process.env.PWA_CHROMIUM
+          ? { executablePath: process.env.PWA_CHROMIUM }
+          : {}),
+        headless: true,
+        args: [
+          "--no-sandbox",
+          "--use-angle=swiftshader",
+          "--enable-unsafe-swiftshader",
+          "--ignore-gpu-blocklist",
+        ],
+      }),
+      p = await (
+        await gl.newContext({ viewport: { width: 390, height: 780 } })
+      ).newPage(),
+      errors = [];
+    try {
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.goto(origin);
+      await p.locator("#splash").waitFor({ state: "hidden" });
+      await p.locator("#play-bot").click();
+      await p.locator("#setup-form button[type=submit]").click();
+      await p.locator("#toggle-3d").click();
+      await p.locator("canvas.scene3d").waitFor();
+      await p.locator("#bid-no").click();
+      assert.equal(await p.locator("#smash").isVisible(), true);
+      const hand = () =>
+        p.evaluate(() => document.querySelector("#table-screen").classList.contains("view3d"));
+      assert.equal(await hand(), true);
+      await p.locator("#hint").click();
+      assert.match(await p.locator("#selected-status").textContent(), /Hợp lệ/);
+      await p.locator("#smash").click();
+      await p.waitForFunction(
+        () =>
+          document
+            .querySelector("#selected-status")
+            .textContent.includes("Chạm"),
+        null,
+        { timeout: 15000 },
+      );
+      await p.locator("#toggle-3d").click();
+      assert.equal(await hand(), false);
+      assert(
+        (await p.locator("#hand .card").count()) < 10,
+        "state is shared between 2D and 3D views",
+      );
+      assert.deepEqual(errors, []);
+    } finally {
+      await gl.close();
+    }
+  },
+);
