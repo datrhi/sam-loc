@@ -6,6 +6,7 @@ import * as SkeletonUtils from "./vendor/SkeletonUtils.js";
 
 const CW = 0.34,
   CH = 0.48,
+  BOARD_Y = 0.05, // bài vừa đánh luôn nổi cao hơn mọi lá đã đánh trước đó
   BOARD_Z = -0.42, // bài vừa đánh nằm xa quạt bài của người chơi để luôn nhìn thấy
   SKIN = 0xe3b08f,
   clamp = (v, a, b) => Math.min(b, Math.max(a, v)),
@@ -226,7 +227,7 @@ function drawLabel(sp, name, status, active, off) {
   tex.needsUpdate = true;
 }
 
-export async function createTable3D(container, { onToggle } = {}) {
+export async function createTable3D(container, { onToggle, onInspect } = {}) {
   let proto = null;
   try {
     proto = await new GLTFLoader().loadAsync(new URL("./assets/hand.glb", import.meta.url).href);
@@ -294,6 +295,19 @@ export async function createTable3D(container, { onToggle } = {}) {
   ring.rotation.x = -Math.PI / 2;
   ring.visible = false;
   scene.add(ring);
+  const glowGeo = new THREE.PlaneGeometry(CW + 0.035, CH + 0.035),
+    glowMat = new THREE.MeshBasicMaterial({ color: 0xf2cf72, transparent: true, opacity: 0.9 }),
+    addGlow = (m) => {
+      const g = new THREE.Mesh(glowGeo, glowMat);
+      g.position.z = -0.0025;
+      // nằm ngay dưới lá bài nên chỉ lộ phần viền sáng quanh lá
+      g.name = "glow";
+      m.add(g);
+    },
+    dropGlow = (m) => {
+      const g = m.getObjectByName("glow");
+      if (g) m.remove(g);
+    };
 
   const cardGeo = new THREE.BoxGeometry(CW, CH, 0.004),
     sideMat = new THREE.MeshStandardMaterial({ color: 0xe9e0cc }),
@@ -536,26 +550,38 @@ export async function createTable3D(container, { onToggle } = {}) {
     return { x, z: BOARD_Z + ((i * 7) % 5) * 0.004, r: (((i * 13) % 7) - 3) * 0.015 };
   }
 
+  const pileY = (i) => 0.006 + i * 0.0006;
   function shiftToPile() {
-    for (const m of boardCards.splice(0)) {
-      const t = pile.length;
-      const px = -1.05 + ((t * 0.37) % 0.45),
+    const old = boardCards.splice(0);
+    while (pile.length + old.length > 28) {
+      const gone = pile.length ? pile.shift() : old.shift();
+      scene.remove(gone);
+    }
+    pile.forEach((m, i) => (m.position.y = pileY(i)));
+    old.forEach((m) => {
+      const t = pile.length,
+        py = pileY(t),
+        px = -1.05 + ((t * 0.37) % 0.45),
         pz = BOARD_Z + ((t * 0.53) % 0.6) - 0.3,
         pr = ((t * 1.7) % 6.28) - 3.14,
         from = m.position.clone(),
-        fr = m.rotation.z;
+        fr = m.rotation.z,
+        fx = m.rotation.x,
+        fs = m.scale.x;
+      dropGlow(m);
       tween(260, (p) => {
         const e = ease(p);
         m.position.set(
           from.x + (px - from.x) * e,
-          0.006 + (t % 8) * 0.0008,
+          from.y + (py - from.y) * e,
           from.z + (pz - from.z) * e,
         );
+        m.rotation.x = fx + (-Math.PI / 2 - fx) * e;
         m.rotation.z = fr + (pr - fr) * e;
+        m.scale.setScalar(fs + (boardScale * 0.82 - fs) * e);
       });
       pile.push(m);
-    }
-    while (pile.length > 28) scene.remove(pile.shift());
+    });
   }
 
   // "Đánh": tay nhẹ nhàng trượt cụm bài ra giữa bàn rồi buông.
@@ -581,6 +607,7 @@ export async function createTable3D(container, { onToggle } = {}) {
       m.userData.card = c;
       m.rotation.order = "XYZ";
       m.scale.setScalar(boardScale);
+      addGlow(m);
       m.position.copy(from);
       m.rotation.x = -Math.PI / 2 + 0.7;
       m.visible = false;
@@ -595,7 +622,7 @@ export async function createTable3D(container, { onToggle } = {}) {
     const pose = (p) => {
       if (!smash) {
         const e = ease(p);
-        return { h: e, y: 0.006 + (s0.y - 0.006) * (1 - e) + Math.sin(p * Math.PI) * 0.1, tilt: 0.7 * (1 - e), grip: 0.5 };
+        return { h: e, y: BOARD_Y + (s0.y - BOARD_Y) * (1 - e) + Math.sin(p * Math.PI) * 0.1, tilt: 0.7 * (1 - e), grip: 0.5 };
       }
       if (p < 0.55) {
         const e = ease(p / 0.55);
@@ -606,7 +633,7 @@ export async function createTable3D(container, { onToggle } = {}) {
         return { h: 1, y: apexY + Math.sin(q * 18) * 0.006, tilt: 1.05, grip: 1 };
       }
       const q = (p - 0.74) / 0.26;
-      return { h: 1, y: 0.006 + (apexY - 0.006) * (1 - q * q), tilt: 1.05 * (1 - q * q), grip: 1 };
+      return { h: 1, y: BOARD_Y + (apexY - BOARD_Y) * (1 - q * q), tilt: 1.05 * (1 - q * q), grip: 1 };
     };
     tween(dur, (p) => {
       const ps = pose(p);
@@ -669,7 +696,7 @@ export async function createTable3D(container, { onToggle } = {}) {
         const e = ease(q);
         m.position.x = to.x + sc.x * e;
         m.position.z = to.z + sc.z * e;
-        m.position.y = 0.006 + Math.sin(q * Math.PI) * 0.09 * (1 - q * 0.5);
+        m.position.y = BOARD_Y + Math.sin(q * Math.PI) * 0.09 * (1 - q * 0.5);
         m.rotation.z = to.r + sc.r * e + Math.sin(q * 14) * 0.03 * (1 - q);
       });
     });
@@ -688,7 +715,8 @@ export async function createTable3D(container, { onToggle } = {}) {
       m.scale.setScalar(boardScale);
       m.rotation.x = -Math.PI / 2;
       m.rotation.z = s.r;
-      m.position.set(s.x, 0.006, s.z);
+      m.position.set(s.x, BOARD_Y, s.z);
+      addGlow(m);
       scene.add(m);
       boardCards.push(m);
     });
@@ -763,7 +791,16 @@ export async function createTable3D(container, { onToggle } = {}) {
     const h = ray.intersectObjects(state.raycast, false)[0];
     return h?.object.userData.card ?? null;
   }
+  function hitBoard(e) {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const h = ray.intersectObjects(state.raycast, false)[0],
+      b = ray.intersectObjects(boardCards, false)[0];
+    return b && (!h || b.distance < h.distance);
+  }
   canvas.addEventListener("pointerdown", (e) => {
+    if (hitBoard(e)) return onInspect?.();
     dragging = true;
     visited = new Set();
     canvas.setPointerCapture?.(e.pointerId);
@@ -795,7 +832,8 @@ export async function createTable3D(container, { onToggle } = {}) {
     camera.fov = camera.aspect < 0.9 ? 72 : camera.aspect < 1.4 ? 62 : 52;
     narrow = camera.aspect < 0.9;
     boardScale = narrow ? 1.7 : 1.35;
-    for (const m of [...boardCards, ...pile]) m.scale.setScalar(boardScale);
+    for (const m of boardCards) m.scale.setScalar(boardScale);
+    for (const m of pile) m.scale.setScalar(boardScale * 0.82);
     camHome.set(0, narrow ? 1.85 : 1.6, narrow ? 2.75 : 2.2);
     camLook.set(0, 0.02, narrow ? -0.4 : 0.1);
     sideX = narrow ? 1.12 : camera.aspect < 1.4 ? 1.5 : 1.85;

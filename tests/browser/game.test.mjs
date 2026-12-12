@@ -277,6 +277,10 @@ test(
         null,
         { timeout: 15000 },
       );
+      await p.locator("#inspect-btn").click();
+      assert((await p.locator("#inspect-cards .card").count()) > 0);
+      await p.locator("#inspect").click();
+      assert.equal(await p.locator("#inspect").isHidden(), true);
       await p.locator("#toggle-3d").click();
       assert.equal(await hand(), false);
       assert(
