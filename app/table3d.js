@@ -438,7 +438,7 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
       m.userData.target = {
         x: Math.sin(th) * R + Math.sin(th) * lift,
         y: Math.cos(th) * R - R + lift * Math.cos(th),
-        z: i * 0.004 + (sel ? 0.1 : 0),
+        z: i * 0.004, // giữ thứ tự xếp chồng: lá được chọn vẫn nằm dưới lá bên phải
         rz: -th,
       };
       state.raycast.push(m);
