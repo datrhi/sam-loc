@@ -136,6 +136,7 @@ async function set3d(on) {
       const m = await import("./table3d.js");
       if (!m.webglAvailable()) throw Error("no webgl");
       scene3d = await m.createTable3D($("table"), {
+        onInspect: () => openInspect(),
         onToggle: (c) => {
           if (locked) return;
           selected.has(c) ? selected.delete(c) : selected.add(c);
@@ -152,6 +153,7 @@ async function set3d(on) {
   $("table-screen").classList.toggle("view3d", active);
   $("toggle-3d").setAttribute("aria-pressed", active);
   $("smash").hidden = !active;
+  if (!active) $("inspect").hidden = true;
   $("toggle-fps").hidden = !active;
   if (!active) setFps(false);
   else if (showFps) setFps(true);
@@ -161,6 +163,15 @@ async function set3d(on) {
     sync3d();
   }
 }
+function openInspect() {
+  if (!game?.board.length) return;
+  $("inspect-title").textContent =
+    $("turn-status").textContent.split("·").pop().trim() || "Bài vừa đánh";
+  $("inspect-cards").replaceChildren(...game.board.map((c) => card(c)));
+  $("inspect").hidden = false;
+}
+$("inspect").onclick = () => ($("inspect").hidden = true);
+$("inspect-btn").onclick = openInspect;
 function setFps(on) {
   showFps = on;
   try {
@@ -179,6 +190,8 @@ function setFps(on) {
 }
 function sync3d(cs) {
   if (!scene3d || !want3d || !game) return;
+  $("inspect-btn").hidden = !game.board.length;
+  if (!$("inspect").hidden) game.board.length ? openInspect() : ($("inspect").hidden = true);
   const me = seat(),
     n = game.hands.length,
     ps = players(),

@@ -128,6 +128,14 @@
         <div id="table" class="table">
           <div id="opponents"></div>
           <pre id="fps-readout" role="status" hidden></pre>
+          <button id="inspect-btn" class="inspect-btn" type="button" hidden>
+            Xem bài vừa đánh
+          </button>
+          <div id="inspect" role="dialog" aria-label="Bài vừa đánh" hidden>
+            <p id="inspect-title"></p>
+            <div id="inspect-cards"></div>
+            <small>Chạm để đóng</small>
+          </div>
           <section id="center">
             <span id="room-label"></span>
             <div id="board" aria-label="Bài trên bàn"></div>

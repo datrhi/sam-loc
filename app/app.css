@@ -989,3 +989,79 @@ progress {
 .table-heading .toggle-fps[hidden] {
   display: none;
 }
+
+/* Xem rõ bài vừa đánh ở chế độ 3D */
+.inspect-btn {
+  display: none;
+  position: absolute;
+  right: 10px;
+  top: 34px;
+  z-index: 3;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e6cb8b88;
+  background: #10241dcc;
+  color: #f3ead2;
+  font: 600 12px system-ui, sans-serif;
+}
+.view3d .inspect-btn:not([hidden]) {
+  display: block;
+}
+#inspect {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 16px;
+  background: #07120ee8;
+  color: #f3ead2;
+  cursor: pointer;
+}
+#inspect[hidden] {
+  display: none;
+}
+#inspect p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+#inspect small {
+  opacity: 0.7;
+}
+#inspect-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  max-width: 100%;
+}
+#inspect-cards .card {
+  flex: 0 0 auto;
+  width: min(112px, 26vw);
+  height: calc(min(112px, 26vw) * 1.44);
+  max-width: none;
+  box-shadow: 0 6px 18px #000a;
+}
+#inspect-cards .corner {
+  font-size: clamp(22px, 5.5vw, 30px);
+}
+#inspect-cards .corner small {
+  font-size: clamp(17px, 4.4vw, 24px);
+}
+#inspect-cards .pip {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: clamp(44px, 12vw, 64px);
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  #inspect-cards .card {
+    width: min(84px, 14vh * 2);
+    height: calc(min(84px, 28vh) * 1.44);
+  }
+}
