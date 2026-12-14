@@ -26,11 +26,26 @@ let game = null,
   loading3d = false,
   want3d = false,
   showFps = false,
-  lastTurn = null;
+  lastTurn = null,
+  boardKey = "",
+  hintIndex = -1;
 try {
   want3d = localStorage.getItem("sam-loc-3d") === "1";
   showFps = localStorage.getItem("sam-loc-fps") === "1";
 } catch {}
+const rankLabel = (n) =>
+  n === 15 ? "2" : { 11: "J", 12: "Q", 13: "K", 14: "A" }[n] || String(n);
+function comboName(cs) {
+  const v = cs.map((c) => Math.floor(c / 4) + 3).sort((a, b) => a - b),
+    n = v.length,
+    hi = v[n - 1];
+  if (!n) return "";
+  if (n <= 4 && v[0] === hi)
+    return `${["Lẻ", "Đôi", "Sám", "Tứ quý"][n - 1]} ${rankLabel(hi)}`;
+  if (n >= 3 && hi < 15 && v.every((r, i) => !i || r === v[i - 1] + 1))
+    return `Sảnh ${rankLabel(v[0])}→${rankLabel(hi)}`;
+  return "";
+}
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 let saved = null;
 try {
@@ -81,6 +96,7 @@ function card(c, tap = false) {
     el = document.createElement(tap ? "button" : "span");
   el.className = `card ${suit >= 2 ? "red" : ""} ${selected.has(c) && tap ? "selected" : ""}`;
   el.dataset.card = c;
+  el.dataset.rank = r;
   el.setAttribute("aria-label", `${r} ${["tép", "bích", "cơ", "rô"][suit]}`);
   el.innerHTML = `<span class="corner">${r}<small>${s}</small></span><span class="pip">${n === 11 ? "♝" : n === 12 ? "♛" : n === 13 ? "♚" : s}</span><span class="corner bottom">${r}<small>${s}</small></span>`;
   if (tap) {
@@ -88,6 +104,7 @@ function card(c, tap = false) {
     el.onclick = () => {
       if (locked) return;
       selected.has(c) ? selected.delete(c) : selected.add(c);
+      hintIndex = -1;
       renderHand();
     };
   }
@@ -230,15 +247,28 @@ function renderHand() {
           .sort((a, b) => a - b)
           .every((c, i) => c === chosen[i]),
     );
-  $("play").disabled = !isTurn() || !valid;
+  const turn = isTurn(),
+    stuck = turn && !!game.board.length && !legal.length,
+    name = comboName(chosen);
+  $("play").disabled = !turn || !valid;
   $("smash").disabled = $("play").disabled;
-  $("pass").disabled = !isTurn() || !game.board.length;
+  $("pass").disabled = !turn || !game.board.length;
+  $("pass").classList.toggle("suggest", stuck);
   $("clear").disabled = !selected.size;
   $("hint").hidden = mode === "online";
-  $("hint").disabled = !isTurn() || busy;
+  $("hint").disabled = !turn || busy;
+  $("my-turn").hidden = !turn;
+  $("table-screen").classList.toggle("my-turn", turn);
+  $("selected-status").classList.toggle("ok", valid);
   $("selected-status").textContent = chosen.length
-    ? `${chosen.length} lá${valid ? " · Hợp lệ" : " · Chưa hợp lệ"}`
-    : "Chạm bài để chọn";
+    ? valid
+      ? `${name} · Hợp lệ`
+      : name && game?.board.length
+        ? `${name} · Không chặn được`
+        : `${chosen.length} lá · Chưa hợp lệ`
+    : stuck
+      ? "Không có bài chặn"
+      : "Chạm bài để chọn";
   sync3d(cs);
 }
 function render() {
@@ -263,7 +293,7 @@ function render() {
     .filter((p) => p.index !== me)
     .forEach((p, j) => {
       const el = document.createElement("div");
-      el.className = `seat ${game?.phase === "playing" && game.turn === p.index ? "active" : ""} ${!p.connected ? "disconnected" : ""}`;
+      el.className = `seat ${game?.phase === "playing" && game.turn === p.index ? "active" : ""} ${!p.connected ? "disconnected" : ""} ${game?.phase === "playing" && game.hands[p.index].length === 1 ? "last-card" : ""}`;
       el.dataset.position = j;
       const avatar = document.createElement("span");
       avatar.className = "avatar";
@@ -282,7 +312,18 @@ function render() {
   $("table").dataset.players = ps.length;
   $("room-label").textContent =
     mode === "online" ? `SÂM LỐC · ${view.code}` : "SÂM LỐC";
-  $("board").replaceChildren(...(game?.board || []).map((c) => card(c)));
+  const board = game?.board || [],
+    key = board.join(",");
+  $("board").replaceChildren(...board.map((c) => card(c)));
+  if (key && key !== boardKey) {
+    $("board").classList.remove("fresh");
+    void $("board").offsetWidth;
+    $("board").classList.add("fresh");
+  }
+  boardKey = key;
+  $("board-owner").textContent = board.length
+    ? `${game.lead === me ? "Bạn" : ps[game.lead]?.name || `Ghế ${game.lead + 1}`} · ${comboName(board)}`
+    : "";
   $("turn-status").textContent = !game
     ? "Mời bạn bè vào bàn"
     : game.phase === "playing"
@@ -302,14 +343,19 @@ function render() {
   $("ready").disabled = mode === "online" && connection !== "connected";
   $("bid-controls").hidden =
     game?.phase !== "bidding" || game?.bids[me] !== null;
+  $("bid-note").textContent = game
+    ? `Về hết không bị chặn: +20 mỗi người · Bị chặn: −${20 * (ps.length - 1)}`
+    : "";
   $("bid-yes").disabled = mode === "online" && connection !== "connected";
   $("bid-no").disabled = $("bid-yes").disabled;
   $("show-result").hidden = game?.phase !== "finished";
   $("my-name").textContent = ps[me]?.name || "Bạn";
   $("my-score").textContent = `${game?.scores[me] ?? 0} điểm`;
-  legal = game
+  const nextLegal = game
     ? engine({ cmd: "legal", cards: hand(), board: game.board })
     : [];
+  if (JSON.stringify(nextLegal) !== JSON.stringify(legal)) hintIndex = -1;
+  legal = nextLegal;
   renderHand();
   if (game?.phase === "finished") {
     const key = `${mode}:${mode === "online" ? view.round : session}:${game.revision}`;
@@ -330,17 +376,24 @@ function showResult() {
   $("result-title").textContent =
     game.winner === null ? "Thối 2!" : `${ps[game.winner]?.name} thắng!`;
   $("result-detail").textContent = message();
+  const me = seat();
   $("result-scores").replaceChildren(
-    ...ps.map((p, i) => {
-      const row = document.createElement("div");
-      row.className = "result-row";
-      const n = document.createElement("strong");
-      n.textContent = p.name;
-      const score = document.createElement("span");
-      score.textContent = `${game.delta[i] >= 0 ? "+" : ""}${game.delta[i]} · Tổng ${game.scores[i]}`;
-      row.append(n, score);
-      return row;
-    }),
+    ...ps
+      .map((p, i) => ({ p, i }))
+      .sort((a, b) => game.delta[b.i] - game.delta[a.i])
+      .map(({ p, i }) => {
+        const row = document.createElement("div");
+        row.className = `result-row${i === game.winner ? " winner" : ""}${i === me ? " me" : ""}`;
+        const n = document.createElement("strong");
+        n.textContent = `${i === game.winner ? "♛ " : ""}${p.name}${i === me && p.name !== "Bạn" ? " (bạn)" : ""}`;
+        const score = document.createElement("span"),
+          d = document.createElement("b");
+        d.className = game.delta[i] > 0 ? "up" : game.delta[i] < 0 ? "down" : "";
+        d.textContent = `${game.delta[i] > 0 ? "+" : ""}${game.delta[i]}`;
+        score.append(d, ` · Tổng ${game.scores[i]}`);
+        row.append(n, score);
+        return row;
+      }),
   );
   const detail = document.createElement("p");
   detail.className = "note";
@@ -572,8 +625,31 @@ $("toggle-3d").onclick = () => set3d(!$("table-screen").classList.contains("view
 $("pass").onclick = () => act("pass");
 $("clear").onclick = () => {
   selected.clear();
+  hintIndex = -1;
   renderHand();
 };
+document.addEventListener("keydown", (e) => {
+  if (
+    $("table-screen").hidden ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    document.querySelector("dialog[open]") ||
+    /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)
+  )
+    return;
+  const button = {
+    Enter: "play",
+    p: "pass",
+    h: "hint",
+    s: "sort",
+    Escape: "clear",
+  }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (!button || $(button).disabled || $(button).hidden) return;
+  if (e.key === "Enter" && e.target.closest?.("button")) return;
+  e.preventDefault();
+  $(button).click();
+});
 $("sort").onclick = () => {
   reversed = !reversed;
   renderHand();
@@ -587,7 +663,8 @@ $("hint").onclick = () => {
     toast("Không có bộ chặn hợp lệ. Bạn có thể bỏ lượt.");
     return;
   }
-  selected = new Set(choices[0]);
+  hintIndex = (hintIndex + 1) % choices.length;
+  selected = new Set(choices[hintIndex]);
   renderHand();
 };
 $("show-result").onclick = showResult;
