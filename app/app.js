@@ -247,6 +247,7 @@ function sync3d(cs) {
   for (let k = 1; k < n; k++) order.push((me + k) % n);
   scene3d.update({
     meSeat: me,
+    myTurn: game.phase === "playing" && game.turn === me,
     mover: lastTurn,
     revision: game.revision,
     lastPlay: mode === "online" ? (view?.lastPlay ?? null) : null,

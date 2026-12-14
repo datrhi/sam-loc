@@ -194,32 +194,137 @@ function makeHand(sleeve, proto) {
   return hand;
 }
 
-// Thân người ngồi phía sau quạt bài: thân, đầu, tóc. Sáng lên khi đến lượt.
+// Người ngồi phía sau quạt bài. Gốc đặt ở hông để có thể nghiêng người về phía bàn.
+// Trục +z của gốc hướng vào giữa bàn (mặt, mắt nằm ở phía +z).
 const HAIR = [0x2b1d14, 0x4a3020, 0x1a1a1a, 0x6b4a2a];
+const ARM_UPPER = 0.36,
+  ARM_FORE = 0.36;
+const UP = new THREE.Vector3(0, 1, 0),
+  limbD = new THREE.Vector3();
+function limb(a, b, mesh) {
+  // đặt một ống trụ cao 1 đơn vị nối từ điểm a tới điểm b
+  const d = limbD.copy(b).sub(a),
+    len = d.length() || 1;
+  mesh.position.copy(a).addScaledVector(d, 0.5);
+  mesh.scale.set(1, len, 1);
+  mesh.quaternion.setFromUnitVectors(UP, d.multiplyScalar(1 / len));
+}
 function makeBody(color, i) {
   const root = new THREE.Group(),
+    torsoG = new THREE.Group(),
+    headG = new THREE.Group(),
     cloth = new THREE.MeshStandardMaterial({ color, roughness: 0.85, emissive: 0xe6cb8b, emissiveIntensity: 0 }),
     skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.7 }),
     hair = new THREE.MeshStandardMaterial({ color: HAIR[i % 4], roughness: 0.9 }),
+    dark = new THREE.MeshStandardMaterial({ color: 0x1b1410, roughness: 0.4 }),
     torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.32, 6, 16), cloth),
     neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 10), skin),
     head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 16), skin),
-    cap = new THREE.Mesh(new THREE.SphereGeometry(0.168, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hair);
+    cap = new THREE.Mesh(new THREE.SphereGeometry(0.168, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hair),
+    nose = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), skin),
+    eyeGeo = new THREE.SphereGeometry(0.018, 8, 6),
+    earGeo = new THREE.SphereGeometry(0.035, 8, 6),
+    shoulderGeo = new THREE.SphereGeometry(0.075, 12, 10);
   torso.scale.set(1.15, 1, 0.7);
-  torso.position.set(0, 0.28, -0.55);
-  neck.position.set(0, 0.68, -0.55);
-  head.position.set(0, 0.86, -0.55);
-  cap.position.copy(head.position);
+  torso.position.y = 0.28;
+  neck.position.y = 0.68;
+  headG.position.y = 0.86;
   cap.rotation.x = -0.35;
-  for (const m of [torso, head, cap]) m.castShadow = true;
-  root.add(torso, neck, head, cap);
+  nose.position.set(0, -0.01, 0.158);
+  nose.scale.set(1, 1.2, 1);
+  headG.add(head, cap, nose);
+  for (const x of [-0.055, 0.055]) {
+    const eye = new THREE.Mesh(eyeGeo, dark);
+    eye.position.set(x, 0.03, 0.145);
+    const ear = new THREE.Mesh(earGeo, skin);
+    ear.position.set(x * 2.85, 0, 0);
+    ear.scale.set(0.5, 1, 0.8);
+    headG.add(eye, ear);
+  }
+  // vai hai bên, tay trái đặt hờ trên mép bàn (tay phải cầm bài là bàn tay riêng)
+  const shoulders = [-0.2, 0.2].map((x) => {
+    const sh = new THREE.Mesh(shoulderGeo, cloth);
+    sh.position.set(x, 0.52, 0.02);
+    torsoG.add(sh);
+    return sh;
+  });
+  const lu = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 1, 10), cloth),
+    lf = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 1, 10), cloth),
+    lh = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), skin),
+    lElbow = new THREE.Vector3(0.24, 0.24, 0.12),
+    lWrist = new THREE.Vector3(0.12, 0.2, 0.46);
+  limb(new THREE.Vector3(0.2, 0.52, 0.02), lElbow, lu);
+  limb(lElbow, lWrist, lf);
+  lh.position.copy(lWrist);
+  lh.scale.set(1, 0.6, 1.3);
+  torsoG.add(torso, neck, headG, lu, lf, lh);
+  for (const m of [torso, head, cap, lu, lf]) m.castShadow = true;
+  root.add(torsoG);
+  root.position.z = -0.55;
+  const look = new THREE.Quaternion(),
+    tmpQ = new THREE.Quaternion();
   return {
     root,
+    head: headG,
+    lean: 0,
+    tLean: 0,
+    // vai phải (phía -x) trong toạ độ thế giới, sau khi đã nghiêng người
+    shoulder(out) {
+      root.updateMatrixWorld(true);
+      return shoulders[0].getWorldPosition(out);
+    },
+    step(dt, t, target) {
+      const k = 1 - Math.exp(-dt * 8);
+      this.lean += (this.tLean - this.lean) * k;
+      // thở nhẹ + nghiêng người về phía bàn khi đánh bài
+      root.rotation.x = this.lean + Math.sin(t * 0.0016 + i * 1.7) * 0.012;
+      torso.scale.y = 1 + Math.sin(t * 0.0021 + i) * 0.012;
+      if (target) {
+        tmpQ.copy(headG.quaternion);
+        headG.lookAt(target);
+        look.copy(headG.quaternion);
+        headG.quaternion.copy(tmpQ).slerp(look, 1 - Math.exp(-dt * 5));
+      }
+    },
     set(active, off) {
       cloth.emissiveIntensity = active ? 0.35 : 0;
       cloth.color.setHex(off ? 0x555555 : color);
     },
   };
+}
+
+// Cánh tay hai đoạn (vai → khuỷu → cổ tay), khuỷu cong xuống dưới và ra ngoài.
+function makeArm(sleeve) {
+  const cloth = new THREE.MeshStandardMaterial({ color: sleeve, roughness: 0.9 }),
+    group = new THREE.Group(),
+    upper = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 1, 10), cloth),
+    fore = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.034, 1, 10), cloth),
+    elbow = new THREE.Mesh(new THREE.SphereGeometry(0.047, 10, 8), cloth);
+  upper.castShadow = fore.castShadow = true;
+  group.add(upper, fore, elbow);
+  const e = new THREE.Vector3(),
+    d = new THREE.Vector3(),
+    pole = new THREE.Vector3();
+  group.userData.solve = (S, W, out) => {
+    // 2 đoạn: nếu cổ tay ở quá tầm với thì kéo cổ tay về đúng tầm.
+    d.copy(W).sub(S);
+    let len = d.length() || 1e-6;
+    const reach = ARM_UPPER + ARM_FORE - 0.002;
+    if (len > reach) {
+      W.copy(S).addScaledVector(d, reach / len);
+      len = reach;
+    }
+    d.multiplyScalar(1 / len);
+    const a = (ARM_UPPER * ARM_UPPER - ARM_FORE * ARM_FORE + len * len) / (2 * len),
+      h = Math.sqrt(Math.max(0, ARM_UPPER * ARM_UPPER - a * a));
+    pole.set(out.x, -1, out.z);
+    pole.addScaledVector(d, -pole.dot(d)).normalize();
+    e.copy(S).addScaledVector(d, a).addScaledVector(pole, h);
+    limb(S, e, upper);
+    limb(e, W, fore);
+    elbow.position.copy(e);
+  };
+  return group;
 }
 
 function plate(container) {
@@ -553,13 +658,16 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
       group.position.set(x, 0, z);
       group.rotation.y = ry;
       const body = makeBody(sleeves[i % 4], i);
-      if (narrow) body.root.position.z = 0.12; // màn dọc hẹp: ngồi sát bàn hơn để không bị cắt mép
+      if (narrow) body.root.position.z += 0.12; // màn dọc hẹp: ngồi sát bàn hơn để không bị cắt mép
       group.add(body.root);
       hand.root.rotation.order = "YXZ";
+      // tay cầm bài nối vào vai phải bằng cánh tay hai đoạn có khuỷu
+      hand.arm = makeArm(sleeves[i % 4]);
+      hand.body = body;
+      hand.out = new THREE.Vector3(-Math.cos(ry), 0, Math.sin(ry)).multiplyScalar(0.6); // khuỷu hướng ra ngoài
       scene.add(group, hand.root, hand.arm);
-      // tay nối vào vai phải của người ngồi phía sau quạt bài
-      hand.shoulder.set(-0.2, 0.52, -0.5);
-      group.localToWorld(hand.shoulder);
+      group.updateMatrixWorld(true);
+      body.shoulder(hand.shoulder);
       const base = new THREE.Vector3(0, 0.34, -0.12);
       group.localToWorld(base);
       hand.pos.copy(base);
@@ -712,6 +820,12 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
           h = moverHand;
         // Tay đi cùng cụm bài, nằm phía sau (về phía người đánh).
         h.tPos.set(c.x + side.x * 0.2, c.y + (smash ? 0.1 : 0.08), c.z + side.z * 0.2);
+        if (h.body) {
+          // Đối thủ: nghiêng người và vươn tay tới tầm với rồi thả, bài tự trượt nốt quãng còn lại.
+          const o = opp.find((x) => x.hand === h);
+          if (o) h.tPos.lerp(o.base, 0.45).y = Math.max(h.tPos.y, 0.2);
+          h.lean = smash ? 0.42 : 0.32;
+        }
         h.tCurl = ps.grip * (smash ? 1 : 0.55);
         h.tRot.x = smash ? (p < 0.74 ? 0.25 : -0.9) : 0.15;
       }
@@ -793,8 +907,11 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
       state.slots = slots;
       buildOpponents(s.opponents);
     }
+    state.meSeat = s.meSeat;
+    state.activeSeat = s.opponents.find((o) => o.active)?.seat ?? (s.myTurn ? s.meSeat : null);
     s.opponents.forEach((o, i) => {
       const slot = opp[i];
+      slot.seat = o.seat;
       layoutOpp(slot, o.count);
       drawPlate(slot.label, o);
       slot.body.set(o.active, o.off);
@@ -928,6 +1045,16 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     h.root.updateMatrixWorld();
     v2.set(0, 0, 0.08);
     h.root.localToWorld(v2);
+    if (h.arm.userData.solve) {
+      v3.copy(v2);
+      h.arm.userData.solve(h.shoulder, v2, h.out);
+      if (v3.distanceToSquared(v2) > 1e-8) {
+        // ngoài tầm với: kéo cả bàn tay về theo cổ tay để tay không bị rời
+        h.root.position.add(v3.subVectors(v2, v3));
+        h.root.updateMatrixWorld();
+      }
+      return;
+    }
     v3.copy(h.shoulder).sub(v2);
     const len = v3.length() || 1;
     h.arm.position.copy(v2).addScaledVector(v3, 0.5);
@@ -1011,12 +1138,17 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     placeRightHand();
     stepHand(left, dt);
     stepHand(right, dt);
+    const lookAt = lookTarget();
     for (const o of opp) {
-      if (now() > o.hand.until) {
+      const busy = now() <= o.hand.until;
+      if (!busy) {
         o.hand.tPos.copy(o.base);
         o.hand.tRot.set(-0.5, o.ry + Math.PI, 0);
         o.hand.tCurl = 0.7;
       } else o.hand.tRot.y = o.ry + Math.PI;
+      o.body.tLean = busy ? o.hand.lean || 0.3 : 0;
+      o.body.step(dt, t, o.seat === state.activeSeat ? boardLook : lookAt);
+      o.body.shoulder(o.hand.shoulder);
       stepHand(o.hand, dt);
     }
     camera.position.copy(camHome);
@@ -1043,9 +1175,8 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     camera.updateMatrixWorld();
     opp.forEach((o, i) => {
       const [pw, ph] = sizes[i],
-        bz = o.body.root.position.z - 0.55,
-        [hx, hy] = px(o.group.localToWorld(vP.set(0, 0.86, bz)).project(camera)),
-        [, ay] = px(o.group.localToWorld(vP.set(0, 1.08, bz)).project(camera));
+        [hx, hy] = px(o.body.head.getWorldPosition(vP).project(camera)),
+        [, ay] = px(o.body.head.localToWorld(vP.set(0, 0.22, 0)).project(camera));
       let x, y;
       if (ay - ph >= top) {
         // đủ chỗ: biển tên nằm ngay trên đầu
@@ -1071,6 +1202,14 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     opp.forEach((o, i) => {
       o.label.el.style.transform = `translate(${Math.round(boxes[i].x)}px, ${Math.round(boxes[i].y)}px)`;
     });
+  }
+  // Mọi người nhìn về người đang đến lượt (hoặc về phía mình); người đang đánh nhìn xuống bàn.
+  const boardLook = new THREE.Vector3(0, 0, BOARD_Z),
+    lookV = new THREE.Vector3();
+  function lookTarget() {
+    const a = opp.find((o) => o.seat === state.activeSeat);
+    if (a) return a.body.head.getWorldPosition(lookV);
+    return state.activeSeat === state.meSeat ? lookV.copy(camera.position).setY(0.7) : boardLook;
   }
   function start() {
     if (running) return;
