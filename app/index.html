@@ -139,6 +139,7 @@
           <section id="center">
             <span id="room-label"></span>
             <div id="board" aria-label="Bài trên bàn"></div>
+            <small id="board-owner"></small>
             <p id="turn-status" role="status" aria-live="polite"></p>
             <strong id="countdown"></strong>
             <div id="lobby">
@@ -149,14 +150,16 @@
               </button>
             </div>
             <div id="bid-controls" hidden>
-              <button id="bid-yes" class="primary">Báo Sâm</button
-              ><button id="bid-no" class="secondary">Chơi thường</button>
+              <p id="bid-note"></p>
+              <button id="bid-yes" class="secondary">Báo Sâm</button
+              ><button id="bid-no" class="primary">Chơi thường</button>
             </div>
             <button id="show-result" class="primary" hidden>Xem kết quả</button>
           </section>
         </div>
         <div class="hand-heading">
           <strong id="my-name">Bạn</strong><span id="my-score">0 điểm</span
+          ><span id="my-turn" hidden>Lượt của bạn</span
           ><span id="selected-status" role="status">Chạm bài để chọn</span>
         </div>
         <div id="hand" aria-label="Bài trên tay"></div>

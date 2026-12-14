@@ -26,11 +26,28 @@ let game = null,
   loading3d = false,
   want3d = false,
   showFps = false,
-  lastTurn = null;
+  lastTurn = null,
+  boardKey = "",
+  bubbles = {},
+  seen = null,
+  hintIndex = -1;
 try {
   want3d = localStorage.getItem("sam-loc-3d") === "1";
   showFps = localStorage.getItem("sam-loc-fps") === "1";
 } catch {}
+const rankLabel = (n) =>
+  n === 15 ? "2" : { 11: "J", 12: "Q", 13: "K", 14: "A" }[n] || String(n);
+function comboName(cs) {
+  const v = cs.map((c) => Math.floor(c / 4) + 3).sort((a, b) => a - b),
+    n = v.length,
+    hi = v[n - 1];
+  if (!n) return "";
+  if (n <= 4 && v[0] === hi)
+    return `${["Lẻ", "Đôi", "Sám", "Tứ quý"][n - 1]} ${rankLabel(hi)}`;
+  if (n >= 3 && hi < 15 && v.every((r, i) => !i || r === v[i - 1] + 1))
+    return `Sảnh ${rankLabel(v[0])}→${rankLabel(hi)}`;
+  return "";
+}
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 let saved = null;
 try {
@@ -81,18 +98,49 @@ function card(c, tap = false) {
     el = document.createElement(tap ? "button" : "span");
   el.className = `card ${suit >= 2 ? "red" : ""} ${selected.has(c) && tap ? "selected" : ""}`;
   el.dataset.card = c;
+  el.dataset.rank = r;
   el.setAttribute("aria-label", `${r} ${["tép", "bích", "cơ", "rô"][suit]}`);
   el.innerHTML = `<span class="corner">${r}<small>${s}</small></span><span class="pip">${n === 11 ? "♝" : n === 12 ? "♛" : n === 13 ? "♚" : s}</span><span class="corner bottom">${r}<small>${s}</small></span>`;
   if (tap) {
     el.setAttribute("aria-pressed", selected.has(c));
-    el.onclick = () => {
-      if (locked) return;
-      selected.has(c) ? selected.delete(c) : selected.add(c);
-      renderHand();
+    // Chuột/chạm được xử lý bằng pointer (vuốt chọn nhiều lá); click ở đây chỉ cho bàn phím.
+    el.onclick = (e) => {
+      if (e.detail === 0) toggleCard(c);
     };
   }
   return el;
 }
+function toggleCard(c) {
+  if (locked) return;
+  selected.has(c) ? selected.delete(c) : selected.add(c);
+  hintIndex = -1;
+  renderHand();
+}
+// Vuốt ngang qua bài để chọn/bỏ chọn nhiều lá liền nhau.
+let swipe = null;
+const cardAt = (x, y) => {
+  const el = document.elementFromPoint(x, y)?.closest("#hand .card");
+  return el ? Number(el.dataset.card) : null;
+};
+$("hand").addEventListener("pointerdown", (e) => {
+  if (e.button > 0) return;
+  const c = cardAt(e.clientX, e.clientY);
+  if (c === null) return;
+  e.preventDefault();
+  swipe = new Set([c]);
+  $("hand").setPointerCapture?.(e.pointerId);
+  toggleCard(c);
+});
+$("hand").addEventListener("pointermove", (e) => {
+  if (!swipe) return;
+  const c = cardAt(e.clientX, e.clientY);
+  if (c !== null && !swipe.has(c)) {
+    swipe.add(c);
+    toggleCard(c);
+  }
+});
+for (const t of ["pointerup", "pointercancel"])
+  $("hand").addEventListener(t, () => (swipe = null));
 const seat = () => (mode === "online" ? (view?.seat ?? 0) : 0),
   hand = () => game?.hands[seat()]?.filter((c) => c !== null) ?? [],
   players = () =>
@@ -199,6 +247,7 @@ function sync3d(cs) {
   for (let k = 1; k < n; k++) order.push((me + k) % n);
   scene3d.update({
     meSeat: me,
+    myTurn: game.phase === "playing" && game.turn === me,
     mover: lastTurn,
     revision: game.revision,
     lastPlay: mode === "online" ? (view?.lastPlay ?? null) : null,
@@ -209,6 +258,7 @@ function sync3d(cs) {
       seat: i,
       name: ps[i]?.name || `Ghế ${i + 1}`,
       count: game.hands[i].filter((c) => c !== null).length,
+      score: game.scores[i],
       status: seatStatus({ ...ps[i], index: i }),
       active: game.phase === "playing" && game.turn === i,
       off: ps[i] && !ps[i].connected,
@@ -230,15 +280,28 @@ function renderHand() {
           .sort((a, b) => a - b)
           .every((c, i) => c === chosen[i]),
     );
-  $("play").disabled = !isTurn() || !valid;
+  const turn = isTurn(),
+    stuck = turn && !!game.board.length && !legal.length,
+    name = comboName(chosen);
+  $("play").disabled = !turn || !valid;
   $("smash").disabled = $("play").disabled;
-  $("pass").disabled = !isTurn() || !game.board.length;
+  $("pass").disabled = !turn || !game.board.length;
+  $("pass").classList.toggle("suggest", stuck);
   $("clear").disabled = !selected.size;
   $("hint").hidden = mode === "online";
-  $("hint").disabled = !isTurn() || busy;
+  $("hint").disabled = !turn || busy;
+  $("my-turn").hidden = !turn;
+  $("table-screen").classList.toggle("my-turn", turn);
+  $("selected-status").classList.toggle("ok", valid);
   $("selected-status").textContent = chosen.length
-    ? `${chosen.length} lá${valid ? " · Hợp lệ" : " · Chưa hợp lệ"}`
-    : "Chạm bài để chọn";
+    ? valid
+      ? `${name} · Hợp lệ`
+      : name && game?.board.length
+        ? `${name} · Không chặn được`
+        : `${chosen.length} lá · Chưa hợp lệ`
+    : stuck
+      ? "Không có bài chặn"
+      : "Chạm bài để chọn";
   sync3d(cs);
 }
 function render() {
@@ -258,12 +321,13 @@ function render() {
           : "Mất kết nối · Đang thử lại…"
       : "";
   $("connection").className = connection === "connected" ? "" : "offline";
+  noteActions(me);
   $("opponents").replaceChildren();
   ps.map((p, i) => ({ ...p, index: i }))
     .filter((p) => p.index !== me)
     .forEach((p, j) => {
       const el = document.createElement("div");
-      el.className = `seat ${game?.phase === "playing" && game.turn === p.index ? "active" : ""} ${!p.connected ? "disconnected" : ""}`;
+      el.className = `seat ${game?.phase === "playing" && game.turn === p.index ? "active" : ""} ${!p.connected ? "disconnected" : ""} ${game?.phase === "playing" && game.hands[p.index].length === 1 ? "last-card" : ""}`;
       el.dataset.position = j;
       const avatar = document.createElement("span");
       avatar.className = "avatar";
@@ -272,17 +336,57 @@ function render() {
       title.textContent = p.name;
       const status = document.createElement("small");
       status.className = "presence";
-      status.textContent = seatStatus(p);
+      // 2D: số lá đã có trên huy hiệu ở avatar, dòng trạng thái chỉ ghi tình huống.
+      status.textContent =
+        game?.phase === "playing" && p.connected
+          ? game.hands[p.index].length === 1
+            ? "BÁO MỘT"
+            : game.passed[p.index]
+              ? "Bỏ lượt"
+              : game.turn === p.index
+                ? "Đang đánh…"
+                : `${game.hands[p.index].length} lá`
+          : seatStatus(p);
       const score = document.createElement("span");
       score.className = "seat-score";
       score.textContent = `${game?.scores[p.index] ?? 0} điểm`;
+      if (game?.phase === "playing") {
+        const count = document.createElement("i");
+        count.className = "count";
+        count.textContent = game.hands[p.index].length;
+        count.setAttribute("aria-hidden", "true");
+        avatar.append(count);
+      }
       el.append(avatar, title, status, score);
+      const b = bubbles[p.index];
+      if (b && performance.now() - b.at < 1800) {
+        const bubble = document.createElement("span");
+        bubble.className = `bubble ${b.kind}`;
+        bubble.textContent = b.text;
+        // tiếp tục hiệu ứng thay vì chạy lại khi ghế được vẽ lại
+        bubble.style.animationDelay = `${-(performance.now() - b.at)}ms`;
+        el.append(bubble);
+      }
       $("opponents").append(el);
     });
   $("table").dataset.players = ps.length;
   $("room-label").textContent =
     mode === "online" ? `SÂM LỐC · ${view.code}` : "SÂM LỐC";
-  $("board").replaceChildren(...(game?.board || []).map((c) => card(c)));
+  const board = game?.board || [],
+    key = board.join(",");
+  // Chỉ vẽ lại khi bài trên bàn đổi, để hiệu ứng không chạy lại mỗi khi có người bỏ lượt.
+  if (key !== boardKey || $("board").childElementCount !== board.length) {
+    $("board").replaceChildren(...board.map((c) => card(c)));
+    $("board").classList.remove("fresh");
+    if (key) {
+      void $("board").offsetWidth;
+      $("board").classList.add("fresh");
+    }
+  }
+  boardKey = key;
+  $("board-owner").textContent = board.length
+    ? `${game.lead === me ? "Bạn" : ps[game.lead]?.name || `Ghế ${game.lead + 1}`} · ${comboName(board)}`
+    : "";
   $("turn-status").textContent = !game
     ? "Mời bạn bè vào bàn"
     : game.phase === "playing"
@@ -302,14 +406,19 @@ function render() {
   $("ready").disabled = mode === "online" && connection !== "connected";
   $("bid-controls").hidden =
     game?.phase !== "bidding" || game?.bids[me] !== null;
+  $("bid-note").textContent = game
+    ? `Về hết không bị chặn: +20 mỗi người · Bị chặn: −${20 * (ps.length - 1)}`
+    : "";
   $("bid-yes").disabled = mode === "online" && connection !== "connected";
   $("bid-no").disabled = $("bid-yes").disabled;
   $("show-result").hidden = game?.phase !== "finished";
   $("my-name").textContent = ps[me]?.name || "Bạn";
   $("my-score").textContent = `${game?.scores[me] ?? 0} điểm`;
-  legal = game
+  const nextLegal = game
     ? engine({ cmd: "legal", cards: hand(), board: game.board })
     : [];
+  if (JSON.stringify(nextLegal) !== JSON.stringify(legal)) hintIndex = -1;
+  legal = nextLegal;
   renderHand();
   if (game?.phase === "finished") {
     const key = `${mode}:${mode === "online" ? view.round : session}:${game.revision}`;
@@ -325,22 +434,45 @@ function render() {
   }
   scheduleAI();
 }
+// Ghi lại ai vừa bỏ lượt / vừa đánh để hiện bong bóng cạnh ghế.
+function noteActions(me) {
+  if (!game || game.phase !== "playing") {
+    seen = null;
+    return;
+  }
+  const prev = seen,
+    at = performance.now();
+  seen = { revision: game.revision, passed: [...game.passed], board: game.board.join(",") };
+  if (!prev || prev.revision === game.revision) return;
+  game.passed.forEach((p, i) => {
+    if (p && !prev.passed[i] && i !== me) bubbles[i] = { text: "Bỏ lượt", kind: "pass", at };
+  });
+  if (game.board.length && seen.board !== prev.board && game.lead !== me)
+    bubbles[game.lead] = { text: comboName(game.board), kind: "play", at };
+}
 function showResult() {
   const ps = players();
   $("result-title").textContent =
     game.winner === null ? "Thối 2!" : `${ps[game.winner]?.name} thắng!`;
   $("result-detail").textContent = message();
+  const me = seat();
   $("result-scores").replaceChildren(
-    ...ps.map((p, i) => {
-      const row = document.createElement("div");
-      row.className = "result-row";
-      const n = document.createElement("strong");
-      n.textContent = p.name;
-      const score = document.createElement("span");
-      score.textContent = `${game.delta[i] >= 0 ? "+" : ""}${game.delta[i]} · Tổng ${game.scores[i]}`;
-      row.append(n, score);
-      return row;
-    }),
+    ...ps
+      .map((p, i) => ({ p, i }))
+      .sort((a, b) => game.delta[b.i] - game.delta[a.i])
+      .map(({ p, i }) => {
+        const row = document.createElement("div");
+        row.className = `result-row${i === game.winner ? " winner" : ""}${i === me ? " me" : ""}`;
+        const n = document.createElement("strong");
+        n.textContent = `${i === game.winner ? "♛ " : ""}${p.name}${i === me && p.name !== "Bạn" ? " (bạn)" : ""}`;
+        const score = document.createElement("span"),
+          d = document.createElement("b");
+        d.className = game.delta[i] > 0 ? "up" : game.delta[i] < 0 ? "down" : "";
+        d.textContent = `${game.delta[i] > 0 ? "+" : ""}${game.delta[i]}`;
+        score.append(d, ` · Tổng ${game.scores[i]}`);
+        row.append(n, score);
+        return row;
+      }),
   );
   const detail = document.createElement("p");
   detail.className = "note";
@@ -572,8 +704,31 @@ $("toggle-3d").onclick = () => set3d(!$("table-screen").classList.contains("view
 $("pass").onclick = () => act("pass");
 $("clear").onclick = () => {
   selected.clear();
+  hintIndex = -1;
   renderHand();
 };
+document.addEventListener("keydown", (e) => {
+  if (
+    $("table-screen").hidden ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    document.querySelector("dialog[open]") ||
+    /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)
+  )
+    return;
+  const button = {
+    Enter: "play",
+    p: "pass",
+    h: "hint",
+    s: "sort",
+    Escape: "clear",
+  }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (!button || $(button).disabled || $(button).hidden) return;
+  if (e.key === "Enter" && e.target.closest?.("button")) return;
+  e.preventDefault();
+  $(button).click();
+});
 $("sort").onclick = () => {
   reversed = !reversed;
   renderHand();
@@ -587,7 +742,8 @@ $("hint").onclick = () => {
     toast("Không có bộ chặn hợp lệ. Bạn có thể bỏ lượt.");
     return;
   }
-  selected = new Set(choices[0]);
+  hintIndex = (hintIndex + 1) % choices.length;
+  selected = new Set(choices[hintIndex]);
   renderHand();
 };
 $("show-result").onclick = showResult;
