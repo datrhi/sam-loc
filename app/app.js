@@ -226,6 +226,7 @@ function sync3d(cs) {
       seat: i,
       name: ps[i]?.name || `Ghế ${i + 1}`,
       count: game.hands[i].filter((c) => c !== null).length,
+      score: game.scores[i],
       status: seatStatus({ ...ps[i], index: i }),
       active: game.phase === "playing" && game.turn === i,
       off: ps[i] && !ps[i].connected,

@@ -1190,3 +1190,100 @@ body:has(#table-screen:not([hidden])) #toast {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* 3D: biển tên đối thủ */
+.seat3d {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  padding: 4px 10px 5px;
+  border-radius: 12px;
+  background: #0b1c16d9;
+  border: 1px solid #e6cb8b44;
+  color: #f3ead2;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.view3d .seat3d {
+  display: block;
+}
+.seat3d b {
+  display: block;
+  font-size: 12px;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.seat3d small {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+}
+.seat3d.active {
+  background: var(--gold);
+  color: #173a31;
+  box-shadow: 0 0 0 4px #e6cb8b44, 0 4px 14px #0008;
+}
+.seat3d.active small {
+  color: #173a31cc;
+}
+.seat3d.last small {
+  color: #ff9d8a;
+  font-weight: 700;
+}
+.seat3d.off {
+  opacity: 0.6;
+}
+.seat3d.off small {
+  color: #ffc38e;
+}
+.table-heading .toggle-fps {
+  font-size: 9px;
+}
+.view3d .inspect-btn:not([hidden]) {
+  top: auto;
+  right: auto;
+  left: 10px;
+  bottom: 10px;
+}
+.view3d #fps-readout {
+  top: 8px;
+  bottom: auto;
+}
+.game-actions button {
+  white-space: nowrap;
+}
+@media (max-width: 380px) {
+  .view3d .game-actions {
+    gap: 4px;
+  }
+  .view3d .game-actions button {
+    padding-left: 5px;
+    padding-right: 5px;
+    font-size: 10px;
+  }
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  .seat3d {
+    padding: 3px 9px;
+  }
+  .seat3d b,
+  .seat3d small {
+    display: inline;
+  }
+  .seat3d small {
+    margin-left: 6px;
+  }
+  .view3d #board-owner {
+    display: inline;
+    margin-right: 8px;
+  }
+  .view3d #turn-status {
+    display: inline;
+  }
+}

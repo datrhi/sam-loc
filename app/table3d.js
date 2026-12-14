@@ -40,17 +40,19 @@ function faceCanvas(c) {
   g.strokeRect(3, 3, 250, 356);
   g.fillStyle = suit >= 2 ? "#b3261e" : "#173b33";
   g.textAlign = "center";
-  g.font = "700 62px Georgia, serif";
-  g.fillText(r, 44, 74);
-  g.font = "48px Georgia, serif";
-  g.fillText(s, 44, 126);
+  // Chỉ số góc lớn: trong quạt bài chỉ lộ mép trái của mỗi lá.
+  const corner = () => {
+    g.font = `700 ${r === "10" ? 70 : 86}px Georgia, serif`;
+    g.fillText(r, 48, 88);
+    g.font = "64px Georgia, serif";
+    g.fillText(s, 48, 152);
+    if (r === "6" || r === "9") g.fillRect(24, 98, 48, 6);
+  };
+  corner();
   g.save();
   g.translate(256, 362);
   g.rotate(Math.PI);
-  g.font = "700 62px Georgia, serif";
-  g.fillText(r, 44, 74);
-  g.font = "48px Georgia, serif";
-  g.fillText(s, 44, 126);
+  corner();
   g.restore();
   g.font = "120px Georgia, serif";
   g.fillText(s, 128, 220);
@@ -192,39 +194,23 @@ function makeHand(sleeve, proto) {
   return hand;
 }
 
-function labelSprite() {
-  const cv = document.createElement("canvas");
-  cv.width = 384;
-  cv.height = 112;
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
-  );
-  sp.scale.set(0.62, 0.18, 1);
-  sp.renderOrder = 10;
-  sp.userData = { cv, tex, key: "" };
-  return sp;
+function plate(container) {
+  const el = document.createElement("div");
+  el.className = "seat3d";
+  el.innerHTML = "<b></b><small></small>";
+  container.append(el);
+  return { el, key: "" };
 }
 
-function drawLabel(sp, name, status, active, off) {
-  const key = `${name}|${status}|${active}|${off}`;
-  if (sp.userData.key === key) return;
-  sp.userData.key = key;
-  const { cv, tex } = sp.userData,
-    g = cv.getContext("2d");
-  g.clearRect(0, 0, 384, 112);
-  g.fillStyle = active ? "#e6cb8bee" : "#10241dcc";
-  g.beginPath();
-  g.roundRect(4, 4, 376, 104, 28);
-  g.fill();
-  g.textAlign = "center";
-  g.fillStyle = active ? "#10241d" : off ? "#ffc38e" : "#f3ead2";
-  g.font = "700 40px system-ui, sans-serif";
-  g.fillText(name.length > 12 ? name.slice(0, 11) + "…" : name, 192, 50);
-  g.font = "30px system-ui, sans-serif";
-  g.fillText(status.length > 22 ? status.slice(0, 21) + "…" : status, 192, 90);
-  tex.needsUpdate = true;
+function drawPlate(p, { name, status, active, off, score, count }) {
+  const key = `${name}|${status}|${active}|${off}|${score}|${count}`;
+  if (p.key === key) return;
+  p.key = key;
+  p.el.classList.toggle("active", !!active);
+  p.el.classList.toggle("off", !!off);
+  p.el.classList.toggle("last", count === 1);
+  p.el.children[0].textContent = name;
+  p.el.children[1].textContent = score === undefined ? status : `${status} · ${score}đ`;
 }
 
 export async function createTable3D(container, { onToggle, onInspect } = {}) {
@@ -250,7 +236,23 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
   canvas.setAttribute("aria-label", "Bàn bài 3D");
   container.prepend(canvas);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0c1a15);
+  // Phông nền: phòng tối có quầng đèn ấm phía trên bàn, thay cho nền đen phẳng.
+  {
+    const cv = document.createElement("canvas");
+    cv.width = 8;
+    cv.height = 256;
+    const g = cv.getContext("2d"),
+      gr = g.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, "#07100d");
+    gr.addColorStop(0.45, "#173027");
+    gr.addColorStop(0.7, "#2a3a2c");
+    gr.addColorStop(1, "#0c1a15");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 8, 256);
+    const bg = new THREE.CanvasTexture(cv);
+    bg.colorSpace = THREE.SRGBColorSpace;
+    scene.background = bg;
+  }
   scene.fog = new THREE.Fog(0x0c1a15, 4, 9);
   let sideX = 1.75,
     narrow = false,
@@ -264,6 +266,7 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
   lamp.castShadow = true;
   lamp.shadow.mapSize.set(512, 512);
   lamp.shadow.bias = -0.0004;
+  lamp.shadow.normalBias = 0.015; // tránh vân sọc (shadow acne) trên mặt bài
   scene.add(lamp, lamp.target);
 
   // Bàn: nỉ xanh, viền gỗ.
@@ -322,7 +325,15 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
         const t = new THREE.CanvasTexture(faceCanvas(c));
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = 4;
-        m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, color: 0xd8d0be });
+        // Tự phát sáng nhẹ để mặt bài vẫn trắng khi nằm xa đèn (bài trên tay).
+        m = new THREE.MeshStandardMaterial({
+          map: t,
+          roughness: 0.6,
+          color: 0xf3eee4,
+          emissive: 0xffffff,
+          emissiveMap: t,
+          emissiveIntensity: 0.28,
+        });
         faceMats.set(c, m);
       }
       return m;
@@ -427,6 +438,7 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
       let m = myCards.get(c);
       if (!m) {
         m = makeCard(c);
+        m.receiveShadow = false;
         m.userData.mine = true;
         mine.add(m);
         myCards.set(c, m);
@@ -435,6 +447,7 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
       const th = n > 1 ? -spread + (2 * spread * i) / (n - 1) : 0,
         sel = state.selected.has(c),
         lift = sel ? 0.16 : 0;
+      if (sel !== !!m.getObjectByName("glow")) (sel ? addGlow : dropGlow)(m);
       m.userData.target = {
         x: Math.sin(th) * R + Math.sin(th) * lift,
         y: Math.cos(th) * R - R + lift * Math.cos(th),
@@ -466,7 +479,7 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     for (const c of sel) vA.add(vB.copy(myCards.get(c).position));
     vA.multiplyScalar(1 / sel.length);
     const lowest = Math.min(...sel.map((c) => myCards.get(c).position.y));
-    vA.y = lowest - CH * 0.5 - 0.17;
+    vA.y = lowest - CH * 0.5 - 0.3; // chạm mép dưới, lòng bàn tay không che mặt bài
     vA.z += 0.05;
     mine.localToWorld(vA);
     right.tPos.copy(vA);
@@ -501,17 +514,16 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
                 ];
     for (const o of opp) {
       scene.remove(o.group, o.hand.root, o.hand.arm);
+      o.label.el.remove();
     }
     opp.length = 0;
     const sleeves = [0x7a4a2d, 0x4a2d7a, 0x2d7a5a, 0x7a2d4a];
     slots.forEach(([x, z, ry], i) => {
       const group = new THREE.Group(),
         hand = makeHand(sleeves[i % 4], proto),
-        label = labelSprite();
+        label = plate(container);
       group.position.set(x, 0, z);
       group.rotation.y = ry;
-      label.position.set(0, 0.95, 0);
-      group.add(label);
       hand.root.rotation.order = "YXZ";
       scene.add(group, hand.root, hand.arm);
       hand.shoulder.set(0, -0.2, -1.4);
@@ -737,7 +749,7 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     s.opponents.forEach((o, i) => {
       const slot = opp[i];
       layoutOpp(slot, o.count);
-      drawLabel(slot.label, o.name, o.status, o.active, o.off);
+      drawPlate(slot.label, o);
     });
     layoutMine();
     if (s.revision < state.revision) {
@@ -834,8 +846,9 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     boardScale = narrow ? 1.7 : 1.35;
     for (const m of boardCards) m.scale.setScalar(boardScale);
     for (const m of pile) m.scale.setScalar(boardScale * 0.82);
-    camHome.set(0, narrow ? 1.85 : 1.6, narrow ? 2.75 : 2.2);
-    camLook.set(0, 0.02, narrow ? -0.4 : 0.1);
+    // Màn dọc: camera cao hơn, nhìn xuống nhiều hơn để bàn lấp đầy khung, không còn khoảng trống tối phía trên.
+    camHome.set(0, narrow ? 2.3 : 1.6, narrow ? 2.65 : 2.2);
+    camLook.set(0, 0.02, narrow ? 0.02 : 0.1);
     sideX = narrow ? 1.12 : camera.aspect < 1.4 ? 1.5 : 1.85;
     if (state.slots) {
       state.slots = null;
@@ -930,9 +943,9 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
       if (p >= 1) tweens.splice(i, 1);
     }
     // bài trên tay trái
-    mine.position.set(0, narrow ? 0.5 : 0.62, narrow ? 1.8 : 1.5);
-    mine.rotation.x = -0.6;
-    mine.scale.setScalar(narrow ? 0.6 : 0.5);
+    mine.position.set(0, narrow ? 0.52 : 0.62, narrow ? 1.8 : 1.5);
+    mine.rotation.x = narrow ? -0.7 : -0.6;
+    mine.scale.setScalar(narrow ? 0.66 : 0.5);
     const kk = 1 - Math.exp(-dt * 14);
     for (const m of myCards.values()) {
       const g = m.userData.target;
@@ -963,7 +976,29 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
       camera.position.add(v1.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, 0));
     }
     camera.lookAt(camLook);
+    placePlates();
     renderer.render(scene, camera);
+  }
+  // Biển tên đối thủ là DOM (chữ sắc nét), bám theo vị trí ghế trên màn hình.
+  const vP = new THREE.Vector3();
+  function placePlates() {
+    if (!opp.length) return;
+    // Đọc kích thước trước, ghi transform sau để không ép trình duyệt tính lại bố cục nhiều lần.
+    const w = container.clientWidth,
+      h = container.clientHeight,
+      hud = container.querySelector("#center"),
+      top = hud ? hud.offsetTop + hud.offsetHeight + 4 : 0,
+      sizes = opp.map((o) => [o.label.el.offsetWidth, o.label.el.offsetHeight]);
+    camera.updateMatrixWorld();
+    opp.forEach((o, i) => {
+      vP.set(0, narrow ? 0.62 : 0.72, 0);
+      o.group.localToWorld(vP).project(camera);
+      const [pw, ph] = sizes[i],
+        x = clamp((vP.x * 0.5 + 0.5) * w, pw / 2 + 6, w - pw / 2 - 6),
+        // không đè lên dòng trạng thái ở đầu khung
+        y = clamp((-vP.y * 0.5 + 0.5) * h, top + ph, h - 8);
+      o.label.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    });
   }
   function start() {
     if (running) return;
@@ -995,6 +1030,7 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     dispose() {
       stop();
       ro.disconnect();
+      for (const o of opp) o.label.el.remove();
       canvas.remove();
       renderer.dispose();
     },
