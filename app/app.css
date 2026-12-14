@@ -1142,9 +1142,9 @@ progress {
   color: #173a31;
   border-color: transparent;
 }
-.active .presence::after {
-  content: " · đang đánh";
+.active .presence {
   color: var(--gold);
+  font-weight: 650;
 }
 .last-card .presence {
   color: #ff9d8a;
@@ -1285,5 +1285,70 @@ body:has(#table-screen:not([hidden])) #toast {
   }
   .view3d #turn-status {
     display: inline;
+  }
+}
+
+/* 2D: vuốt chọn bài, số lá, bong bóng hành động */
+#hand {
+  touch-action: none;
+}
+.avatar {
+  position: relative;
+}
+.avatar .count {
+  position: absolute;
+  right: -9px;
+  bottom: -4px;
+  min-width: 15px;
+  height: 20px;
+  padding: 0 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  background: #7d1f2e;
+  border: 1.5px solid #fffaf1;
+  color: #f8edcf;
+  font: 700 9px system-ui, sans-serif;
+  font-style: normal;
+  box-shadow: 0 1px 3px #0006;
+}
+.last-card .avatar .count {
+  background: #c0392b;
+  animation: turn-pulse 1.2s ease-in-out infinite;
+}
+.seat .bubble {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--gold);
+  color: #173a31;
+  box-shadow: 0 3px 10px #0005;
+  pointer-events: none;
+  animation: bubble 1.8s ease-out both;
+}
+.seat .bubble.pass {
+  background: #2c4a40;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+@keyframes bubble {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.8);
+  }
+  12%,
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -8px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -14px);
   }
 }

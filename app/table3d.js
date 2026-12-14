@@ -194,6 +194,34 @@ function makeHand(sleeve, proto) {
   return hand;
 }
 
+// Thân người ngồi phía sau quạt bài: thân, đầu, tóc. Sáng lên khi đến lượt.
+const HAIR = [0x2b1d14, 0x4a3020, 0x1a1a1a, 0x6b4a2a];
+function makeBody(color, i) {
+  const root = new THREE.Group(),
+    cloth = new THREE.MeshStandardMaterial({ color, roughness: 0.85, emissive: 0xe6cb8b, emissiveIntensity: 0 }),
+    skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.7 }),
+    hair = new THREE.MeshStandardMaterial({ color: HAIR[i % 4], roughness: 0.9 }),
+    torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.32, 6, 16), cloth),
+    neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 10), skin),
+    head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 16), skin),
+    cap = new THREE.Mesh(new THREE.SphereGeometry(0.168, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hair);
+  torso.scale.set(1.15, 1, 0.7);
+  torso.position.set(0, 0.28, -0.55);
+  neck.position.set(0, 0.68, -0.55);
+  head.position.set(0, 0.86, -0.55);
+  cap.position.copy(head.position);
+  cap.rotation.x = -0.35;
+  for (const m of [torso, head, cap]) m.castShadow = true;
+  root.add(torso, neck, head, cap);
+  return {
+    root,
+    set(active, off) {
+      cloth.emissiveIntensity = active ? 0.35 : 0;
+      cloth.color.setHex(off ? 0x555555 : color);
+    },
+  };
+}
+
 function plate(container) {
   const el = document.createElement("div");
   el.className = "seat3d";
@@ -494,7 +522,7 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     const n = list.length,
       slots =
         n === 1
-          ? [[0, -1.5, 0]]
+          ? [[0, -1.3, 0]]
           : n === 2
             ? [
                 [-sideX, -0.2, Math.PI / 2],
@@ -503,13 +531,13 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
             : n === 3
               ? [
                   [-sideX, -0.1, Math.PI / 2],
-                  [0, -1.4, 0],
+                  [0, -1.25, 0],
                   [sideX, -0.1, -Math.PI / 2],
                 ]
               : [
                   [-sideX, 0.1, Math.PI / 2],
-                  [-0.5, -1.4, 0],
-                  [0.5, -1.4, 0],
+                  [-0.5, -1.25, 0],
+                  [0.5, -1.25, 0],
                   [sideX, 0.1, -Math.PI / 2],
                 ];
     for (const o of opp) {
@@ -524,16 +552,20 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
         label = plate(container);
       group.position.set(x, 0, z);
       group.rotation.y = ry;
+      const body = makeBody(sleeves[i % 4], i);
+      if (narrow) body.root.position.z = 0.12; // màn dọc hẹp: ngồi sát bàn hơn để không bị cắt mép
+      group.add(body.root);
       hand.root.rotation.order = "YXZ";
       scene.add(group, hand.root, hand.arm);
-      hand.shoulder.set(0, -0.2, -1.4);
+      // tay nối vào vai phải của người ngồi phía sau quạt bài
+      hand.shoulder.set(-0.2, 0.52, -0.5);
       group.localToWorld(hand.shoulder);
       const base = new THREE.Vector3(0, 0.34, -0.12);
       group.localToWorld(base);
       hand.pos.copy(base);
       hand.tPos.copy(base);
       hand.root.position.copy(base);
-      const o = { group, hand, label, cards: [], ry, base, slotIndex: i };
+      const o = { group, hand, label, body, cards: [], ry, base, slotIndex: i };
       opp.push(o);
     });
   }
@@ -563,24 +595,39 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
   }
 
   const pileY = (i) => 0.006 + i * 0.0006;
+  // Bài của các vòng trước tối đi để bài vừa đánh nổi bật.
+  function dim(m) {
+    if (m.userData.dim) return;
+    m.userData.dim = true;
+    m.material = m.material.map((x) => {
+      const c = x.clone();
+      c.color.multiplyScalar(0.62);
+      if (c.emissiveIntensity) c.emissiveIntensity *= 0.35;
+      return c;
+    });
+  }
+  function drop(m) {
+    scene.remove(m);
+    if (m.userData.dim) m.material.forEach((x) => x.dispose());
+  }
   function shiftToPile() {
     const old = boardCards.splice(0);
     while (pile.length + old.length > 28) {
-      const gone = pile.length ? pile.shift() : old.shift();
-      scene.remove(gone);
+      drop(pile.length ? pile.shift() : old.shift());
     }
     pile.forEach((m, i) => (m.position.y = pileY(i)));
     old.forEach((m) => {
       const t = pile.length,
         py = pileY(t),
-        px = -1.05 + ((t * 0.37) % 0.45),
-        pz = BOARD_Z + ((t * 0.53) % 0.6) - 0.3,
-        pr = ((t * 1.7) % 6.28) - 3.14,
+        px = -1.0 + ((t * 0.37) % 0.18),
+        pz = BOARD_Z - 0.08 + ((t * 0.53) % 0.18),
+        pr = ((t * 1.7) % 0.8) - 0.4, // xếp gọn, lệch nhẹ
         from = m.position.clone(),
         fr = m.rotation.z,
         fx = m.rotation.x,
         fs = m.scale.x;
       dropGlow(m);
+      dim(m);
       tween(260, (p) => {
         const e = ease(p);
         m.position.set(
@@ -750,11 +797,12 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
       const slot = opp[i];
       layoutOpp(slot, o.count);
       drawPlate(slot.label, o);
+      slot.body.set(o.active, o.off);
     });
     layoutMine();
     if (s.revision < state.revision) {
       // ván mới
-      for (const m of [...boardCards, ...pile]) scene.remove(m);
+      for (const m of [...boardCards, ...pile]) drop(m);
       boardCards.length = 0;
       pile.length = 0;
       state.board = null;
@@ -847,9 +895,10 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
     for (const m of boardCards) m.scale.setScalar(boardScale);
     for (const m of pile) m.scale.setScalar(boardScale * 0.82);
     // Màn dọc: camera cao hơn, nhìn xuống nhiều hơn để bàn lấp đầy khung, không còn khoảng trống tối phía trên.
-    camHome.set(0, narrow ? 2.3 : 1.6, narrow ? 2.65 : 2.2);
-    camLook.set(0, 0.02, narrow ? 0.02 : 0.1);
-    sideX = narrow ? 1.12 : camera.aspect < 1.4 ? 1.5 : 1.85;
+    camHome.set(0, narrow ? 2.3 : 1.9, narrow ? 2.65 : 2.25);
+    // Màn ngang: nhìn xa hơn một chút để đầu người ngồi đối diện không bị biển tên che.
+    camLook.set(0, 0.02, narrow ? 0.02 : camera.aspect < 1.4 ? -0.1 : -0.3);
+    sideX = narrow ? 1.12 : camera.aspect < 1.4 ? 1.45 : 1.65;
     if (state.slots) {
       state.slots = null;
       if (state.lastArgs) update(state.lastArgs);
@@ -988,16 +1037,39 @@ export async function createTable3D(container, { onToggle, onInspect } = {}) {
       h = container.clientHeight,
       hud = container.querySelector("#center"),
       top = hud ? hud.offsetTop + hud.offsetHeight + 4 : 0,
-      sizes = opp.map((o) => [o.label.el.offsetWidth, o.label.el.offsetHeight]);
+      sizes = opp.map((o) => [o.label.el.offsetWidth, o.label.el.offsetHeight]),
+      px = (v) => [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h],
+      boxes = [];
     camera.updateMatrixWorld();
     opp.forEach((o, i) => {
-      vP.set(0, narrow ? 0.62 : 0.72, 0);
-      o.group.localToWorld(vP).project(camera);
       const [pw, ph] = sizes[i],
-        x = clamp((vP.x * 0.5 + 0.5) * w, pw / 2 + 6, w - pw / 2 - 6),
-        // không đè lên dòng trạng thái ở đầu khung
-        y = clamp((-vP.y * 0.5 + 0.5) * h, top + ph, h - 8);
-      o.label.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+        bz = o.body.root.position.z - 0.55,
+        [hx, hy] = px(o.group.localToWorld(vP.set(0, 0.86, bz)).project(camera)),
+        [, ay] = px(o.group.localToWorld(vP.set(0, 1.08, bz)).project(camera));
+      let x, y;
+      if (ay - ph >= top) {
+        // đủ chỗ: biển tên nằm ngay trên đầu
+        x = hx - pw / 2;
+        y = ay - ph;
+      } else {
+        // sát mép trên (dòng trạng thái): đặt cạnh đầu, phía hướng vào giữa màn hình
+        const r = Math.max(10, hy - ay);
+        x = hx > w / 2 + 10 ? hx - r - 6 - pw : hx + r + 6;
+        y = Math.max(top, hy - ph / 2);
+      }
+      boxes[i] = { x: clamp(x, 6, w - pw - 6), y: clamp(y, top, h - ph - 8), w: pw, h: ph };
+    });
+    // Tránh các biển tên đè lên nhau: đẩy biển nằm thấp hơn xuống dưới.
+    const order = boxes.map((_, i) => i).sort((a, b) => boxes[a].y - boxes[b].y);
+    for (let k = 1; k < order.length; k++)
+      for (let j = 0; j < k; j++) {
+        const a = boxes[order[j]],
+          b = boxes[order[k]];
+        if (a.x < b.x + b.w + 4 && b.x < a.x + a.w + 4 && a.y < b.y + b.h + 4 && b.y < a.y + a.h + 4)
+          b.y = a.y + a.h + 4;
+      }
+    opp.forEach((o, i) => {
+      o.label.el.style.transform = `translate(${Math.round(boxes[i].x)}px, ${Math.round(boxes[i].y)}px)`;
     });
   }
   function start() {
